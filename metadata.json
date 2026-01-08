@@ -1,0 +1,7 @@
+{
+  "name": "SmartTrain AI Platform-TEST",
+  "description": "An enterprise-grade intelligent training system featuring AI digital human video creation, automated course generation, smart exams, and AI tutoring.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}

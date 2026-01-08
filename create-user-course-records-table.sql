@@ -1,0 +1,14 @@
+-- 创建user_course_records表
+CREATE TABLE IF NOT EXISTS `user_course_records` (
+  `id` VARCHAR(36) NOT NULL PRIMARY KEY,
+  `user_id` VARCHAR(36) NOT NULL,
+  `course_id` VARCHAR(36) NOT NULL,
+  `total_duration` INTEGER NOT NULL DEFAULT 0,
+  `finished_duration` INTEGER NOT NULL DEFAULT 0,
+  `is_finished` BOOLEAN NOT NULL DEFAULT false,
+  `last_play_time` DATETIME NULL,
+  `createdAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
+  FOREIGN KEY (`course_id`) REFERENCES `courses`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
