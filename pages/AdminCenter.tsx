@@ -40,6 +40,7 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
   const [editingCourse, setEditingCourse] = useState<Partial<Course> | null>(null);
   const [filterDept, setFilterDept] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
+  const [filterStatus, setFilterStatus] = useState<'all' | 'published' | 'expired'>('all');
   // Course Details State
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
   const [showCourseDetails, setShowCourseDetails] = useState(false);
@@ -319,11 +320,14 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
     }
   }, [showCourseDetails, selectedCourse, refreshIntervalId]);
 
-  const filteredCourses = courses.filter(course => {
-    const matchesDept = filterDept === 'All' || course.department === filterDept;
-    const matchesSearch = (course.title || '').toLowerCase().includes(searchTerm.toLowerCase());
-    return matchesDept && matchesSearch;
-  });
+  const filteredCourses = courses
+    .filter(course => {
+      const matchesDept = filterDept === 'All' || course.department === filterDept;
+      const matchesSearch = (course.title || '').toLowerCase().includes(searchTerm.toLowerCase());
+      const matchesStatus = filterStatus === 'all' || course.status === filterStatus;
+      return matchesDept && matchesSearch && matchesStatus;
+    })
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   
   // Calculate total courses after filtering
   const totalCourses = filteredCourses.length;
@@ -337,7 +341,7 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
   // Reset to first page when filters change
   useEffect(() => {
     setCoursePage(1);
-  }, [filterDept, searchTerm]);
+  }, [filterDept, searchTerm, filterStatus]);
   
   // Helper to check if course has exam
   const hasExam = (courseId: string) => exams.some(e => e.courseId === courseId);
@@ -569,6 +573,15 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                   className="px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-primary bg-white"
                 >
                   {DEPARTMENTS.map(dept => <option key={dept} value={dept}>{dept}</option>)}
+                </select>
+                <select 
+                  value={filterStatus}
+                  onChange={(e) => setFilterStatus(e.target.value as 'all' | 'published' | 'expired')}
+                  className="px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-primary bg-white"
+                >
+                  <option value="all">全部状态</option>
+                  <option value="published">已发布</option>
+                  <option value="expired">已过期</option>
                 </select>
              </div>
              
