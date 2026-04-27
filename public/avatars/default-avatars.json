@@ -1,0 +1,100 @@
+{
+  "presets": [
+    {
+      "id": "cat-1",
+      "name": "萌趣小猫",
+      "url": "https://api.dicebear.com/7.x/fun-emoji/svg?seed=kitty&backgroundColor=b6e3f4,c0aede,d1d4f9",
+      "category": "animal"
+    },
+    {
+      "id": "dog-1",
+      "name": "快乐小狗",
+      "url": "https://api.dicebear.com/7.x/fun-emoji/svg?seed=puppy&backgroundColor=ffdfbf,ffd5dc,ffdfbf",
+      "category": "animal"
+    },
+    {
+      "id": "rabbit-1",
+      "name": "软萌兔子",
+      "url": "https://api.dicebear.com/7.x/fun-emoji/svg?seed=bunny&backgroundColor=ffd5dc,ffdfbf,d1d4f9",
+      "category": "animal"
+    },
+    {
+      "id": "bear-1",
+      "name": "温暖小熊",
+      "url": "https://api.dicebear.com/7.x/fun-emoji/svg?seed=teddy&backgroundColor=d1d4f9,c0aede,b6e3f4",
+      "category": "animal"
+    },
+    {
+      "id": "fox-1",
+      "name": "聪明狐狸",
+      "url": "https://api.dicebear.com/7.x/fun-emoji/svg?seed=foxy&backgroundColor=ffdfbf,ffd5dc,c0aede",
+      "category": "animal"
+    },
+    {
+      "id": "panda-1",
+      "name": "可爱熊猫",
+      "url": "https://api.dicebear.com/7.x/fun-emoji/svg?seed=panda&backgroundColor=c0aede,d1d4f9,b6e3f4",
+      "category": "animal"
+    },
+    {
+      "id": "nature-1",
+      "name": "清新绿叶",
+      "url": "https://api.dicebear.com/7.x/identicon/svg?seed=leaf&backgroundColor=90EE98,98FB98,90EE90",
+      "category": "nature"
+    },
+    {
+      "id": "nature-2",
+      "name": "蔚蓝天空",
+      "url": "https://api.dicebear.com/7.x/identicon/svg?seed=sky&backgroundColor=87CEEB,87CEFA,ADD8E6",
+      "category": "nature"
+    },
+    {
+      "id": "nature-3",
+      "name": "温暖夕阳",
+      "url": "https://api.dicebear.com/7.x/identicon/svg?seed=sunset&backgroundColor=FFB6C1,FFA07A,FFCCCB",
+      "category": "nature"
+    },
+    {
+      "id": "nature-4",
+      "name": "青山绿水",
+      "url": "https://api.dicebear.com/7.x/identicon/svg?seed=mountain&backgroundColor=20B2AA,48D1CC,40E0D0",
+      "category": "nature"
+    },
+    {
+      "id": "abstract-1",
+      "name": "优雅紫色",
+      "url": "https://api.dicebear.com/7.x/shapes/svg?seed=purple&backgroundColor=E6E6FA,DDA0DD,D8BFD8",
+      "category": "abstract"
+    },
+    {
+      "id": "abstract-2",
+      "name": "活力橙色",
+      "url": "https://api.dicebear.com/7.x/shapes/svg?seed=orange&backgroundColor=FFDAB9,FFA07A,FFCC99",
+      "category": "abstract"
+    },
+    {
+      "id": "abstract-3",
+      "name": "温柔粉色",
+      "url": "https://api.dicebear.com/7.x/shapes/svg?seed=pink&backgroundColor=FFF0F5,FFC0CB,FFB6C1",
+      "category": "abstract"
+    },
+    {
+      "id": "abstract-4",
+      "name": "科技蓝色",
+      "url": "https://api.dicebear.com/7.x/shapes/svg?seed=blue&backgroundColor=B0E0E6,87CEFA,ADD8E6",
+      "category": "abstract"
+    },
+    {
+      "id": "abstract-5",
+      "name": "阳光金色",
+      "url": "https://api.dicebear.com/7.x/shapes/svg?seed=gold&backgroundColor=FFF8DC,F0E68C,FAFAD2",
+      "category": "abstract"
+    },
+    {
+      "id": "abstract-6",
+      "name": "热情红色",
+      "url": "https://api.dicebear.com/7.x/shapes/svg?seed=red&backgroundColor=FFE4E1,FFC0CB,FFB6C1",
+      "category": "abstract"
+    }
+  ]
+}

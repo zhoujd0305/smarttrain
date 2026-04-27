@@ -3,9 +3,9 @@ import User from '../models/User';
 import Department from '../models/Department';
 
 // Default admin credentials - these can be changed later
-const DEFAULT_ADMIN_EMAIL = 'admin@example.com';
-const DEFAULT_ADMIN_PASSWORD = 'Admin@123';
-const DEFAULT_ADMIN_NAME = '管理员';
+const DEFAULT_ADMIN_EMAIL = 'admin@newbund31.com';
+const DEFAULT_ADMIN_PASSWORD = 'Admin@newbund31';
+const DEFAULT_ADMIN_NAME = '系统管理员';
 
 // Default departments
 const DEFAULT_DEPARTMENTS = [

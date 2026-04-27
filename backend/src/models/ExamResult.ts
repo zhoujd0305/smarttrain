@@ -11,6 +11,7 @@ class ExamResult extends Model {
   public answers!: any;
   public durationUsed!: number;
   public attemptNumber!: number;
+  public lastAttemptAt!: Date | null;
   public readonly createdAt!: Date;
   public readonly updatedAt!: Date;
 }
@@ -70,6 +71,11 @@ ExamResult.init(
       type: DataTypes.INTEGER,
       allowNull: true,
       field: 'attempt_number' // Use the correct database field name
+    },
+    lastAttemptAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+      field: 'last_attempt_at'
     },
     createdAt: {
       type: DataTypes.DATE,

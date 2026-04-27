@@ -65,7 +65,7 @@ const rateLimitHandler = (req: Request, res: Response, next: NextFunction, retry
 // 全局限流中间件
 export const globalRateLimit = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    await globalRateLimiter.consume(req.ip);
+    await globalRateLimiter.consume(req.ip || 'unknown');
     next();
   } catch (error: any) {
     const retryAfter = Math.ceil(error.msBeforeNext / 1000);

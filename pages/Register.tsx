@@ -78,7 +78,11 @@ const Register: React.FC<RegisterProps> = ({ onLoginClick }) => {
     }
 
     try {
-      await register(name, email, password, department_id);
+      // Get department name from department_id
+      const selectedDepartment = departments.find(dept => dept.id === department_id);
+      const departmentName = selectedDepartment ? selectedDepartment.name : '管理部';
+      
+      await register(name, email, password, departmentName);
       // Registration successful, AuthContext will handle the redirect
     } catch (err) {
       // Error is handled by AuthContext

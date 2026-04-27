@@ -8,8 +8,8 @@ class Notification extends Model {
   public title!: string;
   public content!: string;
   public read!: boolean;
-  public sender!: string;
-  public avatar!: string;
+  public sender!: string | null;
+  public avatar!: string | null;
   public readonly createdAt!: Date;
   public readonly updatedAt!: Date;
 }

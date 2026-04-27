@@ -1,14 +1,16 @@
 import { DataTypes, Model } from 'sequelize';
 import sequelize from './index';
+import QuestionBank from './QuestionBank';
 
 class Exam extends Model {
   public id!: string;
   public title!: string;
-  public courseId!: string;
+  public courseId!: string | null;
+  public questionBankId!: string | null;
   public userId!: string | null;
   public score!: number;
   public totalQuestions!: number;
-  public status!: 'pending' | 'completed' | 'draft' | 'failed';
+  public status!: 'pending' | 'completed' | 'draft' | 'failed' | 'published';
   public dateCompleted!: Date;
   public durationMinutes!: number;
   public allowedAttempts!: number;
@@ -37,12 +39,13 @@ Exam.init(
     },
     courseId: {
       type: DataTypes.UUID,
-      allowNull: false,
+      allowNull: true,
       field: 'course_id',
       references: {
         model: 'courses',
         key: 'id',
       },
+      onDelete: 'SET NULL',
     },
     userId: {
       type: DataTypes.UUID,
@@ -117,6 +120,16 @@ Exam.init(
       defaultValue: false,
       field: 'require_course_completion'
     },
+    questionBankId: {
+      type: DataTypes.UUID,
+      allowNull: true,
+      field: 'question_bank_id',
+      references: {
+        model: 'question_banks',
+        key: 'id',
+      },
+      onDelete: 'SET NULL'
+    },
     // Temporarily removed department field until it's properly added to the database
     // department: {
     //   type: DataTypes.STRING(100),
@@ -131,5 +144,9 @@ Exam.init(
     underscored: true,
   }
 );
+
+// 关联关系
+Exam.belongsTo(QuestionBank, { foreignKey: 'questionBankId', as: 'questionBank' });
+QuestionBank.hasMany(Exam, { foreignKey: 'questionBankId', as: 'exams' });
 
 export default Exam;

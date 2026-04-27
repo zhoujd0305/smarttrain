@@ -1,0 +1,234 @@
+#!/bin/bash
+# 前滩31智能培训平台部署脚本
+# 在服务器上运行此脚本完成部署
+
+set -e
+
+echo "=========================================="
+echo "前滩31智能培训平台部署脚本"
+echo "=========================================="
+
+# 配置变量
+PROJECT_DIR="/var/www/smarttrain"
+BACKEND_DIR="$PROJECT_DIR/backend"
+DIST_DIR="$PROJECT_DIR/dist"
+NGINX_CONF="/etc/nginx/sites-available/smarttrain"
+NGINX_ENABLED="/etc/nginx/sites-enabled/smarttrain"
+CERTS_DIR="$BACKEND_DIR/certs"
+
+# 颜色输出
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m' # No Color
+
+# 检查是否以 root 权限运行
+if [ "$EUID" -ne 0 ]; then
+    echo -e "${RED}请使用 sudo 运行此脚本${NC}"
+    exit 1
+fi
+
+echo -e "${YELLOW}步骤 1: 安装 Nginx${NC}"
+if ! command -v nginx &> /dev/null; then
+    apt update
+    apt install -y nginx
+    echo -e "${GREEN}Nginx 安装完成${NC}"
+else
+    echo -e "${GREEN}Nginx 已安装${NC}"
+fi
+
+echo -e "${YELLOW}步骤 2: 创建项目目录${NC}"
+mkdir -p $PROJECT_DIR
+mkdir -p /var/log/nginx
+echo -e "${GREEN}项目目录创建完成${NC}"
+
+echo -e "${YELLOW}步骤 3: 检查证书文件${NC}"
+if [ ! -f "$CERTS_DIR/newbund31.com.pem" ] || [ ! -f "$CERTS_DIR/newbund31.com.key" ]; then
+    echo -e "${RED}错误: 证书文件不存在于 $CERTS_DIR${NC}"
+    echo "请确保证书文件 newbund31.com.pem 和 newbund31.com.key 已放置在正确的位置"
+    exit 1
+fi
+echo -e "${GREEN}证书文件检查通过${NC}"
+
+echo -e "${YELLOW}步骤 4: 配置 Nginx${NC}"
+# 复制 Nginx 配置文件
+cat > $NGINX_CONF << 'EOF'
+# Nginx 配置文件 - 前滩31智能培训平台
+
+# HTTP 服务器 - 重定向到 HTTPS
+server {
+    listen 80;
+    server_name learning.newbund31.com;
+    return 301 https://$server_name$request_uri;
+}
+
+# HTTPS 服务器
+server {
+    listen 443 ssl http2;
+    server_name learning.newbund31.com;
+
+    # SSL 证书配置
+    ssl_certificate /var/www/smarttrain/backend/certs/newbund31.com.pem;
+    ssl_certificate_key /var/www/smarttrain/backend/certs/newbund31.com.key;
+
+    # SSL 安全配置
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+
+    # 日志配置
+    access_log /var/log/nginx/smarttrain-access.log;
+    error_log /var/log/nginx/smarttrain-error.log;
+
+    # Gzip 压缩
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_proxied expired no-cache no-store private auth;
+    gzip_types
+        text/plain
+        text/css
+        text/xml
+        text/javascript
+        application/javascript
+        application/xml+rss
+        application/json
+        font/truetype
+        font/opentype
+        application/vnd.ms-fontobject
+        image/svg+xml;
+
+    # 前端静态文件目录
+    root /var/www/smarttrain/dist;
+    index index.html;
+
+    # 缓存静态资源
+    location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        add_header X-Content-Type-Options nosniff;
+    }
+
+    # 处理前端路由（单页应用）
+    location / {
+        try_files $uri $uri/ /index.html;
+        add_header Cache-Control "no-cache";
+    }
+
+    # API 代理 - 转发到后端 Node.js 服务
+    location /api/ {
+        proxy_pass https://localhost:8921;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cache_bypass $http_upgrade;
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 60s;
+        proxy_read_timeout 60s;
+        proxy_buffering on;
+        proxy_buffer_size 4k;
+        proxy_buffers 8 4k;
+    }
+
+    # Socket.io 代理（WebSocket 支持）
+    location /socket.io/ {
+        proxy_pass https://localhost:8921;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 7d;
+        proxy_send_timeout 7d;
+        proxy_read_timeout 7d;
+    }
+
+    # 上传文件代理
+    location /uploads/ {
+        proxy_pass https://localhost:8921;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        client_max_body_size 500M;
+        proxy_request_buffering off;
+        proxy_buffering off;
+    }
+
+    # 健康检查
+    location /health {
+        proxy_pass https://localhost:8921/health;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        access_log off;
+    }
+
+    # 安全响应头
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-XSS-Protection "1; mode=block" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+}
+EOF
+
+# 启用站点配置
+rm -f $NGINX_ENABLED
+ln -s $NGINX_CONF $NGINX_ENABLED
+
+echo -e "${GREEN}Nginx 配置完成${NC}"
+
+echo -e "${YELLOW}步骤 5: 测试 Nginx 配置${NC}"
+nginx -t
+if [ $? -eq 0 ]; then
+    echo -e "${GREEN}Nginx 配置测试通过${NC}"
+else
+    echo -e "${RED}Nginx 配置测试失败，请检查配置${NC}"
+    exit 1
+fi
+
+echo -e "${YELLOW}步骤 6: 重启 Nginx${NC}"
+systemctl restart nginx
+systemctl enable nginx
+echo -e "${GREEN}Nginx 重启完成${NC}"
+
+echo -e "${YELLOW}步骤 7: 检查后端服务${NC}"
+if ! command -v pm2 &> /dev/null; then
+    echo -e "${YELLOW}PM2 未安装，正在安装...${NC}"
+    npm install -g pm2
+fi
+
+echo -e "${YELLOW}步骤 8: 检查防火墙${NC}"
+if command -v ufw &> /dev/null; then
+    ufw allow 'Nginx Full'
+    ufw allow 8921/tcp
+    echo -e "${GREEN}防火墙规则已添加${NC}"
+fi
+
+echo ""
+echo "=========================================="
+echo -e "${GREEN}部署完成！${NC}"
+echo "=========================================="
+echo ""
+echo "请确保以下事项："
+echo "1. 前端 dist 文件夹已上传到 $DIST_DIR"
+echo "2. 后端代码已上传到 $BACKEND_DIR"
+echo "3. 后端服务已使用 PM2 启动: cd $BACKEND_DIR && pm2 start ecosystem-ts.config.js"
+echo ""
+echo "访问地址:"
+echo "- 网站: https://learning.newbund31.com"
+echo "- API: https://learning.newbund31.com/api"
+echo ""
+echo "常用命令:"
+echo "- 查看 Nginx 状态: systemctl status nginx"
+echo "- 查看 Nginx 日志: tail -f /var/log/nginx/smarttrain-error.log"
+echo "- 查看后端日志: cd $BACKEND_DIR && pm2 logs"
+echo "=========================================="

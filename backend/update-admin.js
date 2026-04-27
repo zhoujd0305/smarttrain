@@ -2,23 +2,23 @@ const { Sequelize } = require('sequelize');
 const User = require('./src/models/User');
 const sequelize = require('./src/models/index');
 
-// Update admin@example.com department to 人事行政部
+// Update admin@newbund31.com department to 人事行政部
 async function updateAdminDepartment() {
   try {
     // Connect to database
     await sequelize.authenticate();
     console.log('Database connected successfully.');
-    
+
     // Find admin user
-    const adminUser = await User.findOne({ where: { email: 'admin@example.com' } });
-    
+    const adminUser = await User.findOne({ where: { email: 'admin@newbund31.com' } });
+
     if (adminUser) {
       // Update department
       await adminUser.update({ department: '人事行政部' });
       console.log('Admin department updated to 人事行政部 successfully!');
-      
+
       // Verify update
-      const updatedUser = await User.findOne({ where: { email: 'admin@example.com' } });
+      const updatedUser = await User.findOne({ where: { email: 'admin@newbund31.com' } });
       console.log('Updated admin details:', {
         email: updatedUser.email,
         department: updatedUser.department,

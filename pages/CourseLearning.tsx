@@ -1,8 +1,15 @@
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Course } from '../types';
-import { courseApi, userApi } from '../services/apiService';
+import { Course, Exam, Tag } from '../types';
+import { courseApi, userApi, examApi, communicationApi, tagApi, fileApi } from '../services/apiService';
 import { useAuth } from '../src/context/AuthContext';
+import { useNotification } from '../src/context/NotificationContext';
+import LearningElf from '../src/components/LearningElf';
+import ReactionButtons from '../src/components/ReactionButtons';
+import { TagFilter, CourseTagsDisplay } from '../src/components/TagCloud';
+
+// API base URL for constructing image paths
+const API_BASE_URL = '';
 
 // --- Custom Video Player Component ---
 const CustomVideoPlayer: React.FC<{ src: string; poster?: string; title: string; courseId: string }> = ({ src, poster, title, courseId }) => {
@@ -45,8 +52,10 @@ const CustomVideoPlayer: React.FC<{ src: string; poster?: string; title: string;
     if (!video) return;
 
     const updateProgress = () => {
-      const currentProgress = (video.currentTime / video.duration) * 100;
-      setCurrentTime(video.currentTime);
+      const duration = video.duration || 0;
+      const currentTime = video.currentTime || 0;
+      const currentProgress = duration > 0 ? (currentTime / duration) * 100 : 0;
+      setCurrentTime(currentTime);
       setProgress(currentProgress);
       
       // Check milestones (25%, 50%, 75%, 100%)
@@ -170,11 +179,12 @@ const CustomVideoPlayer: React.FC<{ src: string; poster?: string; title: string;
   };
 
   return (
-    <div 
+    <div
       ref={playerRef}
       className="relative w-full aspect-video bg-black rounded-xl overflow-hidden group shadow-2xl"
       onMouseMove={handleMouseMove}
       onMouseLeave={() => isPlaying && setShowControls(false)}
+      onContextMenu={(e) => e.preventDefault()}
     >
       <video
         ref={videoRef}
@@ -182,6 +192,7 @@ const CustomVideoPlayer: React.FC<{ src: string; poster?: string; title: string;
         poster={poster}
         className="w-full h-full object-contain"
         onClick={togglePlay}
+        onContextMenu={(e) => e.preventDefault()}
       />
 
       {/* Center Play Button Overlay */}
@@ -390,7 +401,10 @@ const DocumentViewer: React.FC<{ src: string; title: string; courseId: string; m
   }, [isBottomReached, minStayTime, courseId]);
   
   return (
-    <div className="w-full aspect-[4/3] bg-gray-100 rounded-xl border border-gray-200 overflow-hidden flex flex-col relative group">
+    <div
+      className="w-full aspect-[4/3] bg-gray-100 rounded-xl border border-gray-200 overflow-hidden flex flex-col relative group"
+      onContextMenu={(e) => e.preventDefault()}
+    >
       {/* Document UI */}
       <div className="bg-white border-b border-gray-200 p-3 flex justify-between items-center shadow-sm">
          <div className="text-sm font-bold text-gray-700 truncate">{title}</div>
@@ -401,12 +415,13 @@ const DocumentViewer: React.FC<{ src: string; title: string; courseId: string; m
            </span>
          )}
       </div>
-      
+
       {/* Content Area */}
-      <div 
+      <div
         ref={contentRef}
         className="flex-1 overflow-y-auto p-4 bg-gray-50 custom-scrollbar relative"
         onScroll={checkScrollDepth}
+        onContextMenu={(e) => e.preventDefault()}
       >
          {src ? (
            isOfficeDocument && isLocalUrl ? (
@@ -427,28 +442,43 @@ const DocumentViewer: React.FC<{ src: string; title: string; courseId: string; m
                </button>
              </div>
            ) : (
-             <>
-               {/* PDF files or publicly accessible PowerPoint files can be previewed in iframe */}
-               <iframe
-                 src={getPreviewUrl()}
-                 title={title}
-                 className="w-full h-full border-none rounded-lg"
-                 style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'top left', minHeight: `${100 * (100 / zoom)}%`, minWidth: `${100 * (100 / zoom)}%` }}
-                 onError={(e) => {
-                   console.error('Document loading error:', e);
-                   // Show error message or fallback content
-                   const iframe = e.target as HTMLIFrameElement;
-                   iframe.contentDocument?.write('<div style="display: flex; align-items: center; justify-content: center; height: 100%; color: red;">文档加载失败，请检查网络连接或文件是否存在</div>');
-                 }}
-               />
-               
-               {/*遮挡组件：覆盖PDF阅读栏中的操作按钮*/}
-               <div 
-                 className="absolute top-0 left-0 right-0 h-16 bg-white z-10"
-                 style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'top left' }}
-               ></div>
-             </>
-           )
+            <>
+              {/* PDF files or publicly accessible PowerPoint files can be previewed in iframe */}
+              <iframe
+                src={getPreviewUrl()}
+                title={title}
+                className="w-full h-full border-none rounded-lg"
+                style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'top left', minHeight: `${100 * (100 / zoom)}%`, minWidth: `${100 * (100 / zoom)}%` }}
+                onError={(e) => {
+                  console.error('Document loading error:', e);
+                  // Show error message or fallback content
+                  const iframe = e.target as HTMLIFrameElement;
+                  iframe.contentDocument?.write('<div style="display: flex; align-items: center; justify-content: center; height: 100%; color: red;">文档加载失败，请检查网络连接或文件是否存在</div>');
+                }}
+              />
+
+              {/* 遮挡层：覆盖PDF工具栏最右侧四个按钮 */}
+              <div
+                className="absolute top-8 right-4 w-[480px] h-8 bg-[#3C3C3C] z-10"
+                style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'top right' }}
+                onContextMenu={(e) => e.preventDefault()}
+              ></div>
+
+              {/* 遮挡层：覆盖PDF工具栏左侧区域 */}
+              <div
+                className="absolute top-8 left-5 w-[300px] h-8 bg-[#3C3C3C] z-10"
+                style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'top left' }}
+                onContextMenu={(e) => e.preventDefault()}
+              ></div>
+
+              {/* 透明覆盖层：覆盖iframe内容区域但保留右侧滚动条可交互 */}
+              <div
+                className="absolute top-16 left-0 right-7 bottom-0 z-5"
+                style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'top left' }}
+                onContextMenu={(e) => e.preventDefault()}
+              ></div>
+            </>
+          )
          ) : (
            <div className="flex flex-col items-center justify-center h-full opacity-50 space-y-4">
                <i className="fas fa-file-alt text-6xl text-gray-300"></i>
@@ -490,7 +520,9 @@ interface CourseLearningProps {
 
 const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
   const { user } = useAuth(); // Get current user info
+  const { showNotification } = useNotification(); // Get notification function
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
+  const [isLoadingCourse, setIsLoadingCourse] = useState(false);
   // Learning State
   const [isLearning, setIsLearning] = useState(false);
   const [learningSessionId, setLearningSessionId] = useState<string | null>(null);
@@ -508,26 +540,64 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
   // Progress tracking for all courses
   const [allCourseProgress, setAllCourseProgress] = useState<Record<string, any>>({});
   
-  // Filter & Sort States
+  // Filter States
   const [searchTerm, setSearchTerm] = useState('');
   const [filterDept, setFilterDept] = useState('All');
-  const [sortBy, setSortBy] = useState('newest');
+  const [filterLearningStatus, setFilterLearningStatus] = useState<'All' | 'pending' | 'completed'>('All');
+  const [selectedTags, setSelectedTags] = useState<Tag[]>([]);
+  const [showTagFilter, setShowTagFilter] = useState(false);
   
   // Pagination States
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize] = useState(8); // 每页显示8门课程
   
+  // Resource switching state
+  const [currentResourceIndex, setCurrentResourceIndex] = useState(0);
+  
+  // Exam data state
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [isLoadingExams, setIsLoadingExams] = useState(false);
+  
+  // 评论相关状态
+  const [commentContent, setCommentContent] = useState<string>('');
+  const [comments, setComments] = useState<any[]>([]);
+  const [isSubmittingComment, setIsSubmittingComment] = useState<boolean>(false);
+  const [commentSubmitSuccess, setCommentSubmitSuccess] = useState<boolean>(false);
+  const [commentSubmitError, setCommentSubmitError] = useState<string | null>(null);
+  const [isLoadingComments, setIsLoadingComments] = useState<boolean>(false);
+  const [fetchCommentsError, setFetchCommentsError] = useState<string | null>(null);
+  // 评论分页状态
+  const [commentPage, setCommentPage] = useState<number>(1);
+  const [commentPageSize] = useState<number>(10);
+  const [commentTotalCount, setCommentTotalCount] = useState<number>(0);
+  
   const loading = false;
   const error = null;
 
-  const handleCourseClick = (course: Course) => {
+  const handleCourseClick = async (course: Course) => {
     // Check if user has permission to access this course
     if (user) {
       const userRole = user.role;
       
       // Admin users can access any course
       if (userRole === 'ADMIN' || userRole === 'ENTERPRISE_ADMIN') {
-        setSelectedCourse(course);
+        // Reset resource index to prevent index out of bounds from previous course
+        setCurrentResourceIndex(0);
+        // Set loading state and clear previous course data to prevent stale UI
+        setSelectedCourse(null);
+        setIsLoadingCourse(true);
+        
+        try {
+          const freshCourse = await courseApi.getCourseById(course.id, true);
+          if (freshCourse) {
+            setSelectedCourse(freshCourse);
+          }
+        } catch (error) {
+          console.error('Failed to fetch fresh course data:', error);
+          showNotification('课程资源加载失败，请重试', 'error', 3000);
+        } finally {
+          setIsLoadingCourse(false);
+        }
       } else {
         // For employees, check department permissions
         const targetDepts = course.targetDepartments || course.target_departments || [];
@@ -539,7 +609,23 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
         const hasPermission = targetDepts.length === 0 || targetDepts.includes(user.department) || targetDepts.includes('通用');
         
         if (hasPermission) {
-          setSelectedCourse(course);
+          // Reset resource index to prevent index out of bounds from previous course
+          setCurrentResourceIndex(0);
+          // Set loading state and clear previous course data to prevent stale UI
+          setSelectedCourse(null);
+          setIsLoadingCourse(true);
+          
+          try {
+            const freshCourse = await courseApi.getCourseById(course.id, true);
+            if (freshCourse) {
+              setSelectedCourse(freshCourse);
+            }
+          } catch (error) {
+            console.error('Failed to fetch fresh course data:', error);
+            showNotification('课程资源加载失败，请重试', 'error', 3000);
+          } finally {
+            setIsLoadingCourse(false);
+          }
         } else {
           // Show permission denied message
           alert('您没有权限访问该课程');
@@ -548,7 +634,22 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
       }
     } else {
       // If user is not logged in, redirect to login or show message
-      setSelectedCourse(course);
+      // Reset resource index to prevent index out of bounds from previous course
+      setCurrentResourceIndex(0);
+      setSelectedCourse(null);
+      setIsLoadingCourse(true);
+      
+      try {
+        const freshCourse = await courseApi.getCourseById(course.id, true);
+        if (freshCourse) {
+          setSelectedCourse(freshCourse);
+        }
+      } catch (error) {
+        console.error('Failed to fetch fresh course data:', error);
+        showNotification('课程资源加载失败，请重试', 'error', 3000);
+      } finally {
+        setIsLoadingCourse(false);
+      }
     }
   };
 
@@ -616,8 +717,11 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
             ...prev,
             [selectedCourse.id]: progressData
           }));
-        } catch (error) {
+        } catch (error: any) {
           console.error('Failed to fetch course progress:', error);
+          if (error.message?.includes('超时') || error.message?.includes('网络') || error.message?.includes('Failed to fetch')) {
+            showNotification('网络连接异常，课程进度加载失败', 'warning', 4000);
+          }
         } finally {
           setLoadingProgress(false);
         }
@@ -626,34 +730,138 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
     fetchCourseProgress();
   }, [selectedCourse]);
 
+  // Fetch course comments when selected course changes
+  useEffect(() => {
+    if (selectedCourse) {
+      fetchCourseComments(selectedCourse.id);
+    }
+  }, [selectedCourse]);
+
+  // Listen for post approval events from CommunicationCenter
+  useEffect(() => {
+    const handlePostApproved = (event: CustomEvent) => {
+      const { postId, targetId, type, post } = event.detail;
+      // If the approved post is for the currently selected course, add it immediately
+      if (selectedCourse && type === 'COURSE' && targetId && targetId.toString() === selectedCourse.id) {
+        // Optimistic update: add the approved comment immediately if post data is provided
+        if (post) {
+          setComments(prev => [post, ...prev]);
+        }
+        // Also refresh from server to ensure consistency
+        setTimeout(() => {
+          fetchCourseComments(selectedCourse.id);
+        }, 300);
+      }
+    };
+
+    // Handle post deletion - immediately remove from local state
+    const handlePostDeleted = (event: CustomEvent) => {
+      const { postId, targetId, type } = event.detail;
+      // If the deleted post is for the currently selected course, immediately update local state
+      if (selectedCourse && type === 'COURSE' && targetId && targetId.toString() === selectedCourse.id) {
+        // Optimistic update: immediately remove from comments list
+        setComments(prev => prev.filter(comment => comment.id !== postId));
+        // Also fetch fresh data from server
+        setTimeout(() => {
+          fetchCourseComments(selectedCourse.id);
+        }, 100);
+      }
+    };
+
+    window.addEventListener('postApproved', handlePostApproved as EventListener);
+    window.addEventListener('postDeleted', handlePostDeleted as EventListener);
+    return () => {
+      window.removeEventListener('postApproved', handlePostApproved as EventListener);
+      window.removeEventListener('postDeleted', handlePostDeleted as EventListener);
+    };
+  }, [selectedCourse]);
+
+  // Clear success message after 3 seconds
+  useEffect(() => {
+    if (commentSubmitSuccess) {
+      const timer = setTimeout(() => setCommentSubmitSuccess(false), 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [commentSubmitSuccess]);
+
+  // Clear error messages after 5 seconds
+  useEffect(() => {
+    if (commentSubmitError) {
+      const timer = setTimeout(() => setCommentSubmitError(null), 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [commentSubmitError]);
+
+  useEffect(() => {
+    if (fetchCommentsError) {
+      const timer = setTimeout(() => setFetchCommentsError(null), 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [fetchCommentsError]);
+
   // Fetch progress for all courses on mount
   useEffect(() => {
     const fetchAllCourseProgress = async () => {
       try {
         const progressMap: Record<string, any> = {};
-        
+        let hasNetworkError = false;
+
         // Fetch progress for each course
         for (const course of courses) {
           try {
             const progress = await courseApi.getCourseProgress(course.id);
             progressMap[course.id] = progress.progress;
-          } catch (error) {
+          } catch (error: any) {
             console.error(`Failed to fetch progress for course ${course.id}:`, error);
+            // Check if it's a network/timeout error
+            if (error.message?.includes('超时') || error.message?.includes('网络') || error.message?.includes('Failed to fetch')) {
+              hasNetworkError = true;
+            }
             // Set default progress if fetch fails
             progressMap[course.id] = { status: 'in_progress', current: 0 };
           }
         }
-        
+
         setAllCourseProgress(progressMap);
+
+        // Show notification if there were network errors
+        if (hasNetworkError) {
+          showNotification('网络连接不稳定，部分课程进度可能无法显示', 'warning', 5000);
+        }
       } catch (error) {
         console.error('Failed to fetch all course progress:', error);
+        showNotification('获取课程进度失败，请检查网络连接后重试', 'error', 5000);
       }
     };
-    
+
     if (courses.length > 0) {
       fetchAllCourseProgress();
     }
-  }, [courses]);
+  }, [courses, showNotification]);
+
+  // --- Load Exams from API ---
+  useEffect(() => {
+    const fetchExams = async () => {
+      setIsLoadingExams(true);
+      try {
+        const examsResponse = await examApi.getAllExams({}, 1, 100);
+        const allExams = [...(examsResponse.pendingExams || []), ...(examsResponse.historyExams || [])];
+        setExams(allExams);
+      } catch (error: any) {
+        console.error('Failed to fetch exams:', error);
+        if (error.message?.includes('超时') || error.message?.includes('网络') || error.message?.includes('Failed to fetch')) {
+          showNotification('网络连接异常，考试信息加载失败', 'warning', 4000);
+        }
+      } finally {
+        setIsLoadingExams(false);
+      }
+    };
+
+    fetchExams();
+  }, [showNotification]);
+
+  // Helper to check if course has exam
+  const hasExam = (courseId: string) => exams.some(e => e.courseId === courseId);
 
   // Handle start learning
   const handleStartLearning = async () => {
@@ -664,8 +872,13 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
       setLearningSessionId(result.session.id);
       // Record the actual start time in the frontend
       setSessionStartTime(new Date());
-    } catch (error) {
+    } catch (error: any) {
       console.error('Failed to start learning:', error);
+      if (error.message?.includes('超时') || error.message?.includes('网络') || error.message?.includes('Failed to fetch')) {
+        showNotification('网络连接异常，无法开始学习，请检查网络后重试', 'error', 4000);
+      } else {
+        showNotification('开始学习失败，请稍后重试', 'error', 3000);
+      }
     }
   };
 
@@ -691,6 +904,7 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
   const [showConfirmFinishModal, setShowConfirmFinishModal] = useState(false);
   const [currentSessionDuration, setCurrentSessionDuration] = useState(0);
   const [sessionStartTime, setSessionStartTime] = useState<Date | null>(null);
+  const [elapsedTime, setElapsedTime] = useState(0);
 
   const handleFinishLearning = async () => {
     if (!selectedCourse || !sessionStartTime) return;
@@ -704,8 +918,13 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
       
       // Show confirmation modal
       setShowConfirmFinishModal(true);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Failed to finish learning:', error);
+      if (error.message?.includes('超时') || error.message?.includes('网络') || error.message?.includes('Failed to fetch')) {
+        showNotification('网络连接异常，无法完成学习，请检查网络后重试', 'error', 4000);
+      } else {
+        showNotification('操作失败，请稍后重试', 'error', 3000);
+      }
     }
   };
 
@@ -726,6 +945,7 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
       setIsLearning(false);
       setLearningSessionId(null);
       setSessionStartTime(null);
+      setElapsedTime(0);
       
       // Update progress
       if (progressResult.progress.status === 'completed') {
@@ -756,10 +976,34 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
       
       // Show success modal
       setShowSuccessModal(true);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Failed to confirm finish learning:', error);
+      if (error.message?.includes('超时') || error.message?.includes('网络') || error.message?.includes('Failed to fetch')) {
+        showNotification('网络连接异常，学习记录保存失败，请检查网络后重试', 'error', 4000);
+      } else {
+        showNotification('学习记录保存失败，请稍后重试', 'error', 3000);
+      }
     }
   };
+
+  // Timer for real-time learning duration display
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | null = null;
+    
+    if (isLearning && sessionStartTime) {
+      timer = setInterval(() => {
+        const now = new Date();
+        const elapsed = Math.floor((now.getTime() - sessionStartTime.getTime()) / 1000);
+        setElapsedTime(elapsed);
+      }, 1000);
+    }
+    
+    return () => {
+      if (timer) {
+        clearInterval(timer);
+      }
+    };
+  }, [isLearning, sessionStartTime]);
 
   // Handle cancel finish learning
   const handleCancelFinish = () => {
@@ -777,14 +1021,101 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
       await courseApi.finishLearning(selectedCourse.id, scrollDepth);
       setIsLearning(false);
       setLearningSessionId(null);
-    } catch (error) {
+      setSessionStartTime(null);
+      setElapsedTime(0);
+    } catch (error: any) {
       console.error('Failed to end session:', error);
+      if (error.message?.includes('超时') || error.message?.includes('网络') || error.message?.includes('Failed to fetch')) {
+        showNotification('网络连接异常，会话结束失败', 'warning', 3000);
+      }
       // Continue with exit even if session end fails
       setIsLearning(false);
       setLearningSessionId(null);
+      setSessionStartTime(null);
+      setElapsedTime(0);
     }
   };
 
+  // 获取课程评论
+  const fetchCourseComments = async (courseId: string, page: number = 1) => {
+    try {
+      setIsLoadingComments(true);
+      setFetchCommentsError(null);
+      const data = await communicationApi.getPosts({
+        type: 'COURSE',
+        targetId: courseId,
+        page: page,
+        pageSize: commentPageSize
+      });
+      // 假设 API 返回 { posts: [], total: number, totalPages: number }
+      if (Array.isArray(data)) {
+        setComments(data);
+        setCommentTotalCount(data.length);
+      } else if (data.posts) {
+        setComments(data.posts);
+        setCommentTotalCount(data.total || data.posts.length);
+      } else {
+        setComments([]);
+        setCommentTotalCount(0);
+      }
+      setCommentPage(page);
+    } catch (error: any) {
+      console.error('Failed to fetch comments:', error);
+      setComments([]);
+      setCommentTotalCount(0);
+      if (error.message?.includes('超时') || error.message?.includes('网络') || error.message?.includes('Failed to fetch')) {
+        setFetchCommentsError('网络连接异常，评论加载失败');
+        showNotification('网络连接异常，评论加载失败', 'warning', 3000);
+      } else {
+        setFetchCommentsError('获取评论失败，请稍后重试');
+      }
+    } finally {
+      setIsLoadingComments(false);
+    }
+  };
+
+  // 提交评论
+  const handleSubmitComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!commentContent.trim()) return;
+
+    setIsSubmittingComment(true);
+    setCommentSubmitError(null);
+    try {
+      await communicationApi.submitPost({
+        type: 'COURSE',
+        targetId: selectedCourse?.id,
+        category: null,
+        content: commentContent.trim(),
+        isAnonymous: false
+      });
+      setCommentSubmitSuccess(true);
+      setCommentContent('');
+      // 重新获取评论列表（回到第一页）
+      await fetchCourseComments(selectedCourse?.id || '', 1);
+    } catch (error: any) {
+      console.error('Failed to submit comment:', error);
+      if (error.message?.includes('超时') || error.message?.includes('网络') || error.message?.includes('Failed to fetch')) {
+        setCommentSubmitError('网络连接异常，评论提交失败');
+        showNotification('网络连接异常，评论提交失败，请检查网络后重试', 'error', 4000);
+      } else {
+        setCommentSubmitError('评论提交失败，请稍后重试');
+        showNotification('评论提交失败，请稍后重试', 'error', 3000);
+      }
+    } finally {
+      setIsSubmittingComment(false);
+    }
+  };
+
+  // 处理评论分页切换
+  const handleCommentPageChange = (newPage: number) => {
+    if (selectedCourse) {
+      fetchCourseComments(selectedCourse.id, newPage);
+    }
+  };
+
+  // 计算评论总页数
+  const commentTotalPages = Math.ceil(commentTotalCount / commentPageSize);
 
   // Compute Unique Departments
   const departments = useMemo(() => {
@@ -813,6 +1144,27 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
       result = result.filter(c => (c.department || 'General') === filterDept);
     }
 
+    // 2.5 Learning Status Filter
+    if (filterLearningStatus !== 'All') {
+      result = result.filter(c => {
+        const progress = allCourseProgress[c.id];
+        if (filterLearningStatus === 'completed') {
+          return progress?.status === 'completed';
+        } else {
+          return !progress || progress.status !== 'completed';
+        }
+      });
+    }
+
+    // 2.7 Tag Filter
+    if (selectedTags.length > 0) {
+      const selectedTagIds = selectedTags.map(t => t.id);
+      result = result.filter(c => {
+        const courseTagIds = c.tags?.map(t => t.id) || [];
+        return selectedTagIds.some(tagId => courseTagIds.includes(tagId));
+      });
+    }
+
     // 3. User Department Visibility Filter (only for non-admin users)
     const userDepartment = user?.department;
     const userRole = user?.role;
@@ -829,18 +1181,8 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
       });
     }
 
-    // 4. Sort Logic
-    result.sort((a, b) => {
-      if (sortBy === 'title') {
-        return a.title.localeCompare(b.title);
-      } else {
-        // Default 'newest' - sort by createdAt date (newest first)
-        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-      }
-    });
-
     return result;
-  }, [searchTerm, filterDept, sortBy, courses, user?.department, user?.role]);
+  }, [searchTerm, filterDept, filterLearningStatus, courses, allCourseProgress, user?.department, user?.role, selectedTags]);
 
   // Pagination Logic
   const totalCourses = filteredAndSortedCourses.length;
@@ -853,24 +1195,24 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
     return filteredAndSortedCourses.slice(startIndex, endIndex);
   }, [filteredAndSortedCourses, currentPage, pageSize]);
 
-  // Reset to first page when filters or sort change
+  // Reset to first page when filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, filterDept, sortBy, courses]);
+  }, [searchTerm, filterDept, filterLearningStatus, selectedTags, courses]);
 
   return (
     <div className="h-full">
       {/* Confirmation Modal */}
       {showConfirmModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl animate-fade-in-up">
+        <div className="fixed inset-0 flex items-center justify-center z-50 animate-fade-in" style={{ backgroundColor: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl animate-fade-in-up" style={{ boxShadow: '0 24px 64px rgba(196, 30, 58, 0.15)' }}>
             <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-full bg-yellow-100 flex items-center justify-center text-yellow-600">
+              <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ backgroundColor: 'rgba(245, 158, 11, 0.1)', color: '#d97706' }}>
                 <i className="fas fa-exclamation-triangle text-lg"></i>
               </div>
-              <h3 className="text-xl font-bold text-gray-800">学习记录未保存</h3>
+              <h3 className="text-xl font-bold" style={{ color: '#2d1810' }}>学习记录未保存</h3>
             </div>
-            <p className="text-gray-600 mb-6 leading-relaxed">
+            <p className="mb-6 leading-relaxed" style={{ color: '#5c4033' }}>
               您当前正在学习课程，尚未完成本次学习记录。
               <br />
               如果您现在退出，本次学习记录将无法保存。
@@ -880,19 +1222,22 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
             <div className="flex gap-3 justify-end">
               <button
                 onClick={() => handleConfirm(false)}
-                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg font-medium transition-all"
+                className="px-4 py-2 rounded-lg font-medium transition-all"
+                style={{ backgroundColor: '#f5eded', color: '#5c4033' }}
               >
                 继续退出
               </button>
               <button
                 onClick={() => setShowConfirmModal(false)}
-                className="px-4 py-2 border border-primary text-primary hover:bg-blue-50 rounded-lg font-medium transition-all"
+                className="px-4 py-2 border-2 rounded-lg font-medium transition-all"
+                style={{ borderColor: '#c41e3a', color: '#c41e3a', backgroundColor: 'rgba(196, 30, 58, 0.04)' }}
               >
                 取消
               </button>
               <button
                 onClick={() => handleConfirm(true)}
-                className="px-4 py-2 bg-primary text-white rounded-lg font-medium hover:bg-blue-600 transition-all"
+                className="px-4 py-2 rounded-full font-medium transition-all hover:shadow-lg border"
+                style={{ background: 'linear-gradient(135deg, #f8f4f4 0%, #fdf8f8 100%)', color: '#c41e3a', borderColor: '#e8d5d5', boxShadow: '0 2px 8px rgba(196, 30, 58, 0.1)' }}
               >
                 完成本次学习
               </button>
@@ -903,20 +1248,20 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
 
       {/* Confirm Finish Learning Modal */}
       {showConfirmFinishModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl animate-fade-in-up">
+        <div className="fixed inset-0 flex items-center justify-center z-50 animate-fade-in" style={{ backgroundColor: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl animate-fade-in-up" style={{ boxShadow: '0 24px 64px rgba(196, 30, 58, 0.15)' }}>
             <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-600">
+              <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
                 <i className="fas fa-clock text-lg"></i>
               </div>
-              <h3 className="text-xl font-bold text-gray-800">确认完成本次学习</h3>
+              <h3 className="text-xl font-bold" style={{ color: '#2d1810' }}>确认完成本次学习</h3>
             </div>
-            <div className="bg-blue-50 rounded-xl p-4 mb-4">
-              <p className="text-center text-gray-700 font-medium">
-                本次学习时长：<span className="text-blue-600 font-bold">{formatDuration(currentSessionDuration)}</span>
+            <div className="rounded-xl p-4 mb-4" style={{ backgroundColor: 'rgba(196, 30, 58, 0.04)' }}>
+              <p className="text-center font-medium" style={{ color: '#5c4033' }}>
+                本次学习时长：<span className="font-bold" style={{ color: '#c41e3a' }}>{formatDuration(currentSessionDuration)}</span>
               </p>
             </div>
-            <p className="text-gray-600 mb-6 leading-relaxed">
+            <p className="mb-6 leading-relaxed" style={{ color: '#5c4033' }}>
               您确定要完成本次学习吗？
               <br />
               学习记录将被保存，进度将根据实际学习时长更新。
@@ -924,13 +1269,15 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
             <div className="flex gap-3 justify-end">
               <button
                 onClick={handleCancelFinish}
-                className="px-6 py-2 bg-gray-100 text-gray-700 rounded-full font-medium hover:bg-gray-200 transition-all"
+                className="px-6 py-2 rounded-full font-medium transition-all"
+                style={{ backgroundColor: '#f5eded', color: '#5c4033' }}
               >
                 取消
               </button>
               <button
                 onClick={handleConfirmFinish}
-                className="px-6 py-2 bg-primary text-white rounded-full font-medium hover:bg-blue-600 transition-all"
+                className="px-6 py-2 rounded-full font-medium transition-all hover:shadow-lg border"
+                style={{ background: 'linear-gradient(135deg, #f8f4f4 0%, #fdf8f8 100%)', color: '#c41e3a', borderColor: '#e8d5d5', boxShadow: '0 2px 8px rgba(196, 30, 58, 0.1)' }}
               >
                 确认完成
               </button>
@@ -941,15 +1288,15 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
 
       {/* Success Modal */}
       {showSuccessModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl animate-fade-in-up">
+        <div className="fixed inset-0 flex items-center justify-center z-50 animate-fade-in" style={{ backgroundColor: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl animate-fade-in-up" style={{ boxShadow: '0 24px 64px rgba(196, 30, 58, 0.15)' }}>
             <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center text-green-600">
+              <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', color: '#16a34a' }}>
                 <i className="fas fa-check-circle text-lg"></i>
               </div>
-              <h3 className="text-xl font-bold text-gray-800">学习记录已保存</h3>
+              <h3 className="text-xl font-bold" style={{ color: '#2d1810' }}>学习记录已保存</h3>
             </div>
-            <p className="text-gray-600 mb-6 leading-relaxed">
+            <p className="mb-6 leading-relaxed" style={{ color: '#5c4033' }}>
               恭喜！您的学习记录已成功保存。
               <br />
               您的学习进度已经更新，继续保持良好的学习状态！
@@ -957,7 +1304,8 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
             <div className="flex justify-end">
               <button
                 onClick={() => setShowSuccessModal(false)}
-                className="px-6 py-2 bg-primary text-white rounded-lg font-medium hover:bg-blue-600 transition-all"
+                className="px-6 py-2 text-white rounded-lg font-medium transition-all hover:shadow-lg"
+                style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}
               >
                 关闭
               </button>
@@ -966,117 +1314,253 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
         </div>
       )}
 
-      {selectedCourse ? (
+      {/* 学习小精灵 - 只在课程详情页显示 */}
+      {selectedCourse && (
+        <LearningElf 
+          isLearning={isLearning} 
+          onStartLearning={handleStartLearning}
+          showHint={!isLearning && courseProgress?.status !== 'completed'}
+        />
+      )}
+
+      {isLoadingCourse ? (
+        // --- Loading State ---
+        <div className="flex flex-col items-center justify-center h-full max-w-6xl mx-auto animate-fade-in">
+          <div className="bg-white rounded-xl p-12 shadow-sm border border-gray-100 flex flex-col items-center justify-center" style={{ minHeight: '500px' }}>
+            <div className="relative mb-8">
+              <div className="w-16 h-16 rounded-full border-4 border-gray-200"></div>
+              <div className="w-16 h-16 rounded-full border-4 border-t-transparent border-r-transparent animate-spin absolute top-0 left-0" style={{ borderColor: '#c41e3a', borderTopColor: 'transparent', borderRightColor: 'transparent' }}></div>
+            </div>
+            <h3 className="text-lg font-bold text-gray-700 mb-2">正在加载课程资源</h3>
+            <p className="text-sm text-gray-400 text-center max-w-md">
+              请稍候，正在为您获取最新的课程内容和学习资料...
+            </p>
+          </div>
+        </div>
+      ) : selectedCourse ? (
         // --- Course Detail View ---
         <div className="animate-fade-in flex flex-col h-full max-w-6xl mx-auto">
           {/* Header */}
           <div className="mb-6 flex items-center justify-between gap-4">
              <div className="flex items-center gap-4">
-               <button 
+               <button
                  onClick={handleBack}
-                 className="w-10 h-10 rounded-full bg-white hover:bg-gray-100 flex items-center justify-center text-gray-600 transition-colors shadow-sm"
+                 className="w-10 h-10 rounded-full flex items-center justify-center transition-all hover:shadow-md"
+                 style={{ backgroundColor: '#ffffff', color: '#5c4033', boxShadow: '0 2px 8px rgba(196, 30, 58, 0.06)' }}
                >
                  <i className="fas fa-arrow-left"></i>
                </button>
                <div>
-                  <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
-                      {selectedCourse.type === 'document' && <i className="fas fa-file-pdf text-red-500"></i>}
+                  <h1 className="text-2xl font-bold flex items-center gap-2" style={{ color: '#2d1810' }}>
+                      {selectedCourse.type === 'document' && <i className="fas fa-file-pdf" style={{ color: '#c41e3a' }}></i>}
                       {selectedCourse.title}
                   </h1>
-                  <div className="flex items-center gap-3 text-sm text-gray-500 mt-1 flex-wrap">
-                     <span className="bg-blue-100 text-blue-800 px-2 py-0.5 rounded text-xs">{selectedCourse.department || 'General'}</span>
-                     {/* Visible departments */}
-                     {(selectedCourse.targetDepartments || selectedCourse.target_departments) && (() => {
-                       // Use targetDepartments if available, otherwise use target_departments
-                       const targetDepts = selectedCourse.targetDepartments || selectedCourse.target_departments || [];
-                       // Always show the label, even for empty array (which means "通用")
-                       return (
-                         <span className="bg-purple-100 text-purple-800 px-2 py-0.5 rounded text-xs flex items-center gap-1">
-                           <i className="fas fa-building text-purple-600 text-xs"></i>
-                           可见部门：{(targetDepts.length === 0 || targetDepts.includes('通用')) ? '通用' : targetDepts.join('、')}
-                         </span>
-                       );
-                     })()}
+                  {/* 课程标签展示 - 位于标题下方 */}
+                  {selectedCourse.tags && selectedCourse.tags.length > 0 && (
+                    <div className="flex flex-wrap gap-2 mt-2">
+                      {selectedCourse.tags.map(tag => (
+                        <span
+                          key={tag.id}
+                          className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium text-white"
+                          style={{ backgroundColor: tag.color || '#6B7280' }}
+                        >
+                          {tag.name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex items-center gap-3 text-sm mt-2 flex-wrap" style={{ color: '#8b6b6b' }}>
+                     <span className="px-2 py-0.5 rounded text-xs" style={{ backgroundColor: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a' }}>{selectedCourse.department || 'General'}</span>
                      <span><i className="far fa-user mr-1"></i> {selectedCourse.author}</span>
                      <span>
-                        {selectedCourse.type === 'video' ? <i className="far fa-clock mr-1"></i> : <i className="far fa-file-alt mr-1"></i>} 
+                        {selectedCourse.type === 'video' ? <i className="far fa-clock mr-1"></i> : <i className="far fa-file-alt mr-1"></i>}
                         {selectedCourse.duration} 分钟
                      </span>
-
+                     <span><i className="far fa-calendar-alt mr-1"></i> 发布时间：{new Date(selectedCourse.createdAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
                   </div>
                </div>
              </div>
              
              {/* 下载按钮 - 仅在课程资源可下载时显示 */}
-             {selectedCourse.file?.isDownloadable && (
-               <button 
-                 onClick={() => {
-                   // Create a download link and trigger it
-                   const link = document.createElement('a');
-                   link.href = selectedCourse.resourceUrl || '';
-                   link.download = selectedCourse.title;
-                   document.body.appendChild(link);
-                   link.click();
-                   document.body.removeChild(link);
-                 }}
-                 className="px-4 py-2 bg-blue-500 text-white rounded-lg font-medium hover:bg-blue-600 transition-all flex items-center gap-2 shadow-sm"
-               >
-                 <i className="fas fa-download"></i>
-                 下载资源
-               </button>
-             )}
+            {selectedCourse.isDownloadable && (
+              <button
+                onClick={async () => {
+                  // 获取当前要下载的文件ID和文件名
+                  let fileId = '';
+                  let downloadFileName = selectedCourse.title;
+
+                  if (selectedCourse.files && selectedCourse.files.length > 0) {
+                    const currentFile = selectedCourse.files[currentResourceIndex];
+                    fileId = currentFile?.id || '';
+                    downloadFileName = currentFile?.originalName || selectedCourse.title;
+                  }
+
+                  if (!fileId) {
+                    showNotification('无法获取文件信息', 'error');
+                    return;
+                  }
+
+                  // 使用API下载文件
+                  try {
+                    showNotification('正在下载...', 'info');
+                    const { blob, fileName } = await fileApi.downloadFile(fileId, downloadFileName);
+
+                    // 创建Blob URL并触发下载
+                    const url = window.URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = fileName;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    window.URL.revokeObjectURL(url);
+
+                    showNotification('下载成功', 'success');
+                  } catch (error: any) {
+                    console.error('Download failed:', error);
+                    showNotification(error.message || '下载失败，请重试', 'error');
+                  }
+                }}
+                className="px-4 py-2 text-white rounded-lg font-medium transition-all flex items-center gap-2 hover:shadow-lg"
+                style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)', boxShadow: '0 4px 15px rgba(196, 30, 58, 0.3)' }}
+              >
+                <i className="fas fa-download"></i>
+                下载资源
+              </button>
+            )}
           </div>
 
           <div className="flex flex-col">
+             {/* Resource Selector - Only show if there are multiple files */}
+             {selectedCourse?.files && selectedCourse.files.length > 1 && (
+               <div className="mb-4 bg-white rounded-xl p-4" style={{ boxShadow: '0 2px 8px rgba(196, 30, 58, 0.06)', border: '1px solid rgba(196, 30, 58, 0.05)' }}>
+                 <h3 className="text-sm font-bold mb-3" style={{ color: '#2d1810' }}>课程资源</h3>
+                 <div className="flex gap-2 overflow-x-auto pb-2">
+                   {selectedCourse.files.map((file, index) => (
+                     <button
+                       key={file.id}
+                       onClick={() => setCurrentResourceIndex(index)}
+                       className={`px-4 py-2 rounded-lg flex items-center gap-2 whitespace-nowrap transition-all ${currentResourceIndex === index ? 'text-white shadow-sm' : ''}`}
+                       style={currentResourceIndex === index ? { background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' } : { backgroundColor: '#fdf8f8', color: '#5c4033' }}
+                     >
+                       <i className={`fas ${(file.mimetype?.includes('video') || 
+                                        (file.originalName && 
+                                         ['.mp4', '.mov', '.avi', '.wmv', '.flv', '.webm'].some(ext => 
+                                           file.originalName.toLowerCase().endsWith(ext)
+                                         ))
+                                      ) ? 'fa-video' : 'fa-file-alt'} ${currentResourceIndex === index ? 'text-white' : ''}`}
+                          style={currentResourceIndex !== index ? { color: '#c41e3a' } : {}}
+                       ></i>
+                       <span className="text-sm font-medium">{file.originalName}</span>
+                       <span className="text-xs opacity-80">({(file.size / 1024 / 1024).toFixed(1)} MB)</span>
+                     </button>
+                   ))}
+                 </div>
+               </div>
+             )}
+             
              {/* Main Content: Video Player or Doc Viewer */}
              <div className="w-full">
                <div className="bg-black rounded-xl shadow-lg overflow-hidden border border-gray-800/10">
-                  {selectedCourse.type === 'video' && selectedCourse.resourceUrl ? (
-                    <CustomVideoPlayer 
-                      src={selectedCourse.resourceUrl} 
-                      poster={selectedCourse.thumbnail} 
-                      title={selectedCourse.title}
-                      courseId={selectedCourse.id}
-                    />
-                  ) : selectedCourse.type === 'document' ? (
-                     <DocumentViewer 
-                        src={selectedCourse.resourceUrl || ''} 
-                        title={selectedCourse.title} 
-                        courseId={selectedCourse.id}
-                        minStayTime={selectedCourse.minStayTime || 0}
-                        onScrollDepthChange={setScrollDepth}
-                     />
-                  ) : (
-                    <div className="aspect-video bg-gray-900 flex items-center justify-center text-gray-500 flex-col">
-                      <i className="fas fa-exclamation-triangle text-4xl mb-3"></i>
-                      <p>资源不可用</p>
-                    </div>
-                  )}
+                  {/* Get current resource */}
+                  {(() => {
+                    // Determine current resource
+                    let currentResource = null;
+                    let currentResourceUrl = selectedCourse.resourceUrl;
+                    let currentResourceType = selectedCourse.type;
+                    let currentResourceName = selectedCourse.title;
+                    
+                    if (selectedCourse.files && selectedCourse.files.length > 0) {
+                      currentResource = selectedCourse.files[currentResourceIndex];
+                      currentResourceUrl = currentResource?.url;
+                      // 优先根据mimetype判断，其次根据文件名后缀判断
+                      const isVideo = currentResource?.mimetype?.includes('video') ||
+                                     (currentResource?.originalName &&
+                                      ['.mp4', '.mov', '.avi', '.wmv', '.flv', '.webm'].some(ext =>
+                                        currentResource.originalName!.toLowerCase().endsWith(ext)
+                                      ));
+                      currentResourceType = isVideo ? 'video' : 'document';
+                      currentResourceName = currentResource?.originalName;
+                    } else {
+                      // 当没有files时，根据course.type和resourceUrl判断
+                      if (selectedCourse.type === 'video') {
+                        currentResourceType = 'video';
+                      } else if (selectedCourse.type === 'document') {
+                        currentResourceType = 'document';
+                      } else {
+                        // 当course.type未知时，根据resourceUrl的后缀判断
+                        if (currentResourceUrl) {
+                          const urlLower = currentResourceUrl.toLowerCase();
+                          const isVideo = ['.mp4', '.mov', '.avi', '.wmv', '.flv', '.webm'].some(ext => 
+                            urlLower.endsWith(ext)
+                          );
+                          currentResourceType = isVideo ? 'video' : 'document';
+                        } else {
+                          // 默认使用document类型
+                          currentResourceType = 'document';
+                        }
+                      }
+                    }
+                    
+                    return (
+                      <>
+                        {/* 处理课程封面图 - 如果是 picsum 随机图片或不存在，使用默认封面 */}
+                        {currentResourceType === 'video' && currentResourceUrl ? (
+                          <CustomVideoPlayer
+                            src={currentResourceUrl}
+                            poster={(() => {
+                              if (!selectedCourse.thumbnail || selectedCourse.thumbnail.includes('picsum.photos')) {
+                                return '/default-course.png';
+                              }
+                              return selectedCourse.thumbnail.startsWith('/uploads')
+                                ? `${API_BASE_URL}${selectedCourse.thumbnail}`
+                                : selectedCourse.thumbnail;
+                            })()}
+                            title={currentResourceName}
+                            courseId={selectedCourse.id}
+                          />
+                        ) : currentResourceType === 'document' ? (
+                           <DocumentViewer 
+                              src={currentResourceUrl || ''} 
+                              title={currentResourceName} 
+                              courseId={selectedCourse.id}
+                              minStayTime={selectedCourse.minStayTime || 0}
+                              onScrollDepthChange={setScrollDepth}
+                           />
+                        ) : (
+                          <div className="aspect-video bg-gray-900 flex items-center justify-center text-gray-500 flex-col">
+                            <i className="fas fa-exclamation-triangle text-4xl mb-3"></i>
+                            <p>资源不可用</p>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                </div>
 
                {/* Course Tabs/Info */}
-               <div className="mt-6 bg-white rounded-xl shadow-sm p-6 border border-gray-100">
+               <div className="mt-6 bg-white rounded-xl p-6" style={{ boxShadow: '0 2px 8px rgba(196, 30, 58, 0.06)', border: '1px solid rgba(196, 30, 58, 0.05)' }}>
                   <div className="flex flex-wrap gap-3 items-start justify-between mb-4">
-                     <h3 className="text-lg font-bold text-gray-800 flex-1">课程介绍</h3>
+                     <h3 className="text-lg font-bold flex-1" style={{ color: '#2d1810' }}>课程介绍</h3>
                      
                      {/* 下载状态标签 */}
                      <div className="flex items-center gap-2">
-                        {selectedCourse.file?.isDownloadable ? (
-                          <span className="inline-flex items-center gap-1 px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm font-medium">
-                            <i className="fas fa-check-circle text-green-600"></i>
+                        {selectedCourse.isDownloadable ? (
+                          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-medium" style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', color: '#16a34a' }}>
+                            <i className="fas fa-check-circle" style={{ color: '#16a34a' }}></i>
                             可下载
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-3 py-1 bg-red-100 text-red-800 rounded-full text-sm font-medium">
-                            <i className="fas fa-times-circle text-red-600"></i>
+                          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-medium" style={{ backgroundColor: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a' }}>
+                            <i className="fas fa-times-circle" style={{ color: '#c41e3a' }}></i>
                             不可下载
                           </span>
                         )}
                         
                         {/* 到期时间标签 */}
                         {selectedCourse.expiryDate && (
-                          <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-medium ${selectedCourse.status === 'expired' ? 'bg-red-100 text-red-800 border-red-200' : 'bg-amber-100 text-amber-800'}`}>
-                            <i className={`far ${selectedCourse.status === 'expired' ? 'fa-calendar-times text-red-600' : 'fa-calendar-times text-amber-600'}`}></i>
+                          <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-medium ${selectedCourse.status === 'expired' ? '' : ''}`} style={selectedCourse.status === 'expired' ? { backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#ef4444' } : { backgroundColor: 'rgba(245, 158, 11, 0.1)', color: '#d97706' }}>
+                            <i className={`far ${selectedCourse.status === 'expired' ? 'fa-calendar-times' : 'fa-calendar-times'}`} style={selectedCourse.status === 'expired' ? { color: '#ef4444' } : { color: '#d97706' }}></i>
                             {new Date(selectedCourse.expiryDate).toLocaleString('zh-CN', {
                               year: 'numeric',
                               month: '2-digit',
@@ -1090,56 +1574,298 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                         
                         {/* 课程状态标签 */}
                         {selectedCourse.status === 'expired' && (
-                          <span className="inline-flex items-center gap-1 px-3 py-1 bg-red-100 text-red-800 rounded-full text-sm font-medium">
-                            <i className="fas fa-exclamation-triangle text-red-600"></i>
+                          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-medium" style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#ef4444' }}>
+                            <i className="fas fa-exclamation-triangle" style={{ color: '#ef4444' }}></i>
                             已过期
                           </span>
                         )}
                      </div>
                   </div>
                   
-                  <p className="text-gray-600 leading-relaxed mb-6">
+                  <p className="leading-relaxed mb-6" style={{ color: '#5c4033' }}>
                     {selectedCourse.description || '暂无详细介绍。本课程旨在提升员工的专业技能与综合素质。'}
                   </p>
                   
                   <div className="mt-4 flex gap-4">
                      {loadingProgress ? (
                        <button 
-                         className="px-6 py-2 bg-gray-300 text-gray-700 rounded-full font-medium cursor-not-allowed"
+                         className="px-6 py-2 rounded-full font-medium cursor-not-allowed"
+                         style={{ backgroundColor: '#f5eded', color: '#8b6b6b' }}
                          disabled
                        >
                          <i className="fas fa-spinner fa-spin mr-2"></i> 加载中...
                        </button>
                      ) : selectedCourse.status === 'expired' ? (
                        <button 
-                         className="px-6 py-2 bg-red-100 text-red-700 rounded-full font-medium cursor-not-allowed"
+                         className="px-6 py-2 rounded-full font-medium cursor-not-allowed"
+                         style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#ef4444' }}
                          disabled
                        >
                          <i className="fas fa-exclamation-circle mr-2"></i> 课程已过期
                        </button>
                      ) : courseProgress?.status === 'completed' ? (
                        <button 
-                         className="px-6 py-2 bg-green-100 text-green-700 rounded-full font-medium cursor-not-allowed"
+                         className="px-6 py-2 rounded-full font-medium cursor-not-allowed"
+                         style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', color: '#16a34a' }}
                          disabled
                        >
                          <i className="fas fa-check-circle mr-2"></i> 已完成
                        </button>
                      ) : isLearning ? (
-                       <button 
-                         onClick={handleFinishLearning}
-                         className="px-6 py-2 bg-red-500 text-white rounded-full font-medium hover:bg-red-600 transition-all transform hover:scale-105 shadow-lg hover:shadow-xl animation-pulse-slow"
-                       >
-                         <i className="fas fa-stop-circle mr-2"></i> 完成本次学习
-                       </button>
+                       <>
+                         <button
+                           onClick={handleFinishLearning}
+                           className="px-6 py-2 rounded-full font-medium transition-all transform hover:scale-105 hover:shadow-xl border"
+                           style={{ background: 'linear-gradient(135deg, #f8f4f4 0%, #fdf8f8 100%)', color: '#c41e3a', borderColor: '#e8d5d5', boxShadow: '0 2px 8px rgba(196, 30, 58, 0.1)' }}
+                         >
+                           <i className="fas fa-stop-circle mr-2"></i> 完成本次学习
+                         </button>
+                         <div className="flex items-center gap-2 px-4 py-2 text-white rounded-full" style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)', boxShadow: '0 4px 15px rgba(196, 30, 58, 0.3)' }}>
+                           <div className="relative">
+                             <i className="fas fa-clock"></i>
+                             <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full animate-pulse" style={{ backgroundColor: '#22c55e' }}></span>
+                           </div>
+                           <span className="font-mono font-bold text-lg">
+                             {Math.floor(elapsedTime / 3600).toString().padStart(2, '0')}:
+                             {Math.floor((elapsedTime % 3600) / 60).toString().padStart(2, '0')}:
+                             {(elapsedTime % 60).toString().padStart(2, '0')}
+                           </span>
+                         </div>
+                       </>
                      ) : (
-                       <button 
+                       <button
                          onClick={handleStartLearning}
-                         className="px-6 py-2 bg-primary text-white rounded-full font-medium hover:bg-blue-600 transition-all"
+                         className="px-6 py-2 rounded-full font-medium transition-all hover:shadow-lg border"
+                         style={{ background: 'linear-gradient(135deg, #f8f4f4 0%, #fdf8f8 100%)', color: '#c41e3a', borderColor: '#e8d5d5', boxShadow: '0 2px 8px rgba(196, 30, 58, 0.1)' }}
                        >
                          <i className="fas fa-play-circle mr-2"></i> 开始学习
                        </button>
                      )}
                   </div>
+               </div>
+
+               {/* 评论区 - Bilibili风格 */}
+               <div className="mt-8 bg-white rounded-xl" style={{ boxShadow: '0 2px 8px rgba(196, 30, 58, 0.06)', border: '1px solid rgba(196, 30, 58, 0.05)' }}>
+                 {/* 评论区头部 */}
+                 <div className="px-6 py-4 border-b" style={{ borderColor: 'rgba(196, 30, 58, 0.05)' }}>
+                   <h3 className="text-lg font-bold" style={{ color: '#2d1810' }}>课程评论 <span className="font-normal text-sm ml-2" style={{ color: '#8b6b6b' }}>{commentTotalCount}</span></h3>
+                 </div>
+
+                 {/* 评论发表区域 */}
+                 <div className="px-6 py-4 border-b" style={{ backgroundColor: '#fdf8f8', borderColor: 'rgba(196, 30, 58, 0.05)' }}>
+                   {commentSubmitSuccess && (
+                     <div className="p-3 rounded-lg mb-3 text-sm" style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', color: '#16a34a' }}>
+                       <i className="fas fa-check-circle mr-2"></i>
+                       评论提交成功，管理员审核通过后即可见
+                     </div>
+                   )}
+
+                   {commentSubmitError && (
+                     <div className="p-3 rounded-lg mb-3 text-sm" style={{ backgroundColor: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a' }}>
+                       <i className="fas fa-exclamation-circle mr-2"></i>
+                       {commentSubmitError}
+                     </div>
+                   )}
+
+                   {fetchCommentsError && (
+                      <div className="p-3 rounded-lg mb-3 text-sm" style={{ backgroundColor: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a' }}>
+                        <i className="fas fa-exclamation-circle mr-2"></i>
+                        {fetchCommentsError}
+                      </div>
+                    )}
+
+                   <form onSubmit={handleSubmitComment}>
+                     <div className="flex gap-3">
+                       <div className="flex-1">
+                         <textarea
+                           className="w-full p-3 border-2 rounded-lg resize-none text-sm transition-all focus:outline-none"
+                           style={{ borderColor: 'rgba(196, 30, 58, 0.1)', backgroundColor: '#ffffff', color: '#2d1810' }}
+                           placeholder="分享你的学习心得和课程评论..."
+                           rows={3}
+                           value={commentContent}
+                           onChange={(e) => setCommentContent(e.target.value)}
+                           onFocus={(e) => e.target.style.borderColor = '#e8d5d5'}
+                           onBlur={(e) => e.target.style.borderColor = 'rgba(196, 30, 58, 0.1)'}
+                         ></textarea>
+                         <div className="flex justify-between items-center mt-1.5">
+                           <span className={`text-xs ${commentContent.length > 500 ? 'text-orange-500' : ''}`} style={commentContent.length <= 500 ? { color: '#8b6b6b' } : {}}>
+                             {commentContent.length > 500 && <i className="fas fa-exclamation-triangle mr-1"></i>}
+                             已输入 {commentContent.length} 字{commentContent.length > 500 ? '，建议控制在500字以内' : ''}
+                           </span>
+                         </div>
+                       </div>
+                       <div className="flex flex-col justify-start pt-1">
+                         <button
+                           type="submit"
+                           className="px-6 py-2.5 rounded-full font-medium transition-all hover:shadow-lg disabled:cursor-not-allowed text-sm border"
+                           style={{
+                             background: (isSubmittingComment || !commentContent.trim())
+                               ? '#f5eded'
+                               : 'linear-gradient(135deg, #fdf2f2 0%, #fef5f5 100%)',
+                             color: (isSubmittingComment || !commentContent.trim()) ? '#8b6b6b' : '#c41e3a',
+                             borderColor: (isSubmittingComment || !commentContent.trim()) ? 'transparent' : '#fecaca',
+                             boxShadow: (isSubmittingComment || !commentContent.trim()) ? 'none' : '0 2px 8px rgba(196, 30, 58, 0.1)'
+                           }}
+                           disabled={isSubmittingComment || !commentContent.trim()}
+                         >
+                           {isSubmittingComment ? (
+                             <i className="fas fa-spinner fa-spin mr-1.5"></i>
+                           ) : (
+                             <i className="fas fa-paper-plane mr-1.5"></i>
+                           )}
+                           发表评论
+                         </button>
+                       </div>
+                     </div>
+                   </form>
+                 </div>
+
+                 {/* 评论列表 */}
+                 <div className="px-6 py-4">
+                   {isLoadingComments ? (
+                     <div className="flex items-center justify-center py-12">
+                       <div className="flex items-center gap-3" style={{ color: '#8b6b6b' }}>
+                         <i className="fas fa-spinner fa-spin text-xl"></i>
+                         <span>加载评论中...</span>
+                       </div>
+                     </div>
+                   ) : comments.length === 0 ? (
+                     <div className="flex flex-col items-center justify-center py-12" style={{ color: '#8b6b6b' }}>
+                       <i className="fas fa-comments text-5xl mb-3 opacity-50"></i>
+                       <p className="text-sm">暂无评论，快来发表第一条吧！</p>
+                     </div>
+                   ) : (
+                     <>
+                       {/* 评论列表 - 滚动区域 */}
+                       <div className="space-y-3 max-h-[400px] overflow-y-auto custom-scrollbar pr-2">
+                         {comments.map((comment, index) => (
+                           <div
+                            key={comment.id}
+                            className={`flex gap-3 p-3 rounded-lg transition-colors ${
+                              index % 2 === 0 ? '' : ''
+                            }`}
+                            style={{ backgroundColor: index % 2 === 0 ? 'white' : 'rgba(253, 248, 248, 0.5)' }}
+                          >
+                            {/* 用户头像 */}
+                            <div className="flex-shrink-0">
+                              <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-medium" style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}>
+                                {comment.is_anonymous ? '匿' : (comment.username ? comment.username.charAt(0).toUpperCase() : 'U')}
+                              </div>
+                            </div>
+
+                            {/* 评论内容和操作区 */}
+                           <div className="flex-1 min-w-0 flex justify-between items-start gap-4">
+                             <div className="flex-1 min-w-0">
+                               <div className="flex items-center gap-2 mb-1">
+                                 <span className="font-medium text-sm" style={{ color: '#2d1810' }}>
+                                   {comment.is_anonymous ? '匿名用户' : comment.username || '未知用户'}
+                                 </span>
+                                 {!comment.is_anonymous && comment.department && (
+                                   <span className="text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: '#f5eded', color: '#8b6b6b' }}>
+                                     {comment.department}
+                                   </span>
+                                 )}
+                                 <span className="text-xs" style={{ color: '#8b6b6b' }}>
+                                   {new Date(comment.created_at).toLocaleString('zh-CN', {
+                                     month: '2-digit',
+                                     day: '2-digit',
+                                     hour: '2-digit',
+                                     minute: '2-digit'
+                                   })}
+                                 </span>
+                               </div>
+                               <p className="text-sm leading-relaxed break-words" style={{ color: '#5c4033' }}>
+                                 {comment.content}
+                               </p>
+                             </div>
+                              {/* 点赞和送花按钮 - 放在最右侧 */}
+                              <div className="flex-shrink-0">
+                                <ReactionButtons
+                                  postId={comment.id}
+                                  initialLikeCount={comment.like_count || 0}
+                                  initialFlowerCount={comment.flower_count || 0}
+                                  initialUserLiked={comment.user_liked || false}
+                                  initialUserFlowered={comment.user_flowered || false}
+                                  size="small"
+                                  onReactionChange={(postId, type, action, newCount) => {
+                                    // 更新本地评论数据以保持同步
+                                    setComments(prev => prev.map(c => {
+                                      if (c.id === postId) {
+                                        return {
+                                          ...c,
+                                          [type === 'LIKE' ? 'like_count' : 'flower_count']: newCount,
+                                          [type === 'LIKE' ? 'user_liked' : 'user_flowered']: action === 'added'
+                                        };
+                                      }
+                                      return c;
+                                    }));
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                         ))}
+                       </div>
+
+                       {/* 分页控件 */}
+                       {commentTotalPages > 1 && (
+                         <div className="flex items-center justify-between mt-4 pt-4" style={{ borderTop: '1px solid rgba(196, 30, 58, 0.05)' }}>
+                           <div className="text-sm" style={{ color: '#8b6b6b' }}>
+                             共 <span className="font-medium" style={{ color: '#2d1810' }}>{commentTotalCount}</span> 条评论
+                           </div>
+                           <div className="flex items-center gap-2">
+                             <button
+                               onClick={() => handleCommentPageChange(commentPage - 1)}
+                               disabled={commentPage === 1}
+                               className="px-3 py-1.5 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                               style={{ border: '1px solid #f5eded', color: '#5c4033', backgroundColor: 'white' }}
+                             >
+                               <i className="fas fa-chevron-left mr-1"></i>
+                               上一页
+                             </button>
+                             <div className="flex items-center gap-1">
+                               {Array.from({ length: Math.min(5, commentTotalPages) }, (_, i) => {
+                                 let pageNum;
+                                 if (commentTotalPages <= 5) {
+                                   pageNum = i + 1;
+                                 } else if (commentPage <= 3) {
+                                   pageNum = i + 1;
+                                 } else if (commentPage >= commentTotalPages - 2) {
+                                   pageNum = commentTotalPages - 4 + i;
+                                 } else {
+                                   pageNum = commentPage - 2 + i;
+                                 }
+                                 return (
+                                   <button
+                                     key={pageNum}
+                                     onClick={() => handleCommentPageChange(pageNum)}
+                                     className={`w-8 h-8 rounded text-sm transition-colors ${
+                                       commentPage === pageNum
+                                         ? 'text-white'
+                                         : ''
+                                     }`}
+                                     style={commentPage === pageNum ? { background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' } : { color: '#5c4033', backgroundColor: 'white' }}
+                                   >
+                                     {pageNum}
+                                   </button>
+                                 );
+                               })}
+                             </div>
+                             <button
+                               onClick={() => handleCommentPageChange(commentPage + 1)}
+                               disabled={commentPage >= commentTotalPages}
+                               className="px-3 py-1.5 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                               style={{ border: '1px solid #f5eded', color: '#5c4033', backgroundColor: 'white' }}
+                             >
+                               下一页
+                               <i className="fas fa-chevron-right ml-1"></i>
+                             </button>
+                           </div>
+                         </div>
+                       )}
+                     </>
+                   )}
+                 </div>
                </div>
              </div>
           </div>
@@ -1149,23 +1875,26 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
         <>
           <div className="flex justify-between items-center mb-6">
             <div>
-              <h1 className="text-2xl font-bold text-gray-800">课程学习</h1>
-              <p className="text-gray-500 text-sm mt-1">浏览并学习各部门发布的培训课程</p>
+              <h1 className="text-2xl font-bold" style={{ color: '#2d1810', fontFamily: 'Georgia, Cambria, Times New Roman, Times, serif' }}>课程学习</h1>
+              <p className="text-sm mt-1" style={{ color: '#8b6b6b' }}>浏览并学习各部门发布的培训课程</p>
             </div>
           </div>
 
           {/* Filtering and Sorting Toolbar */}
-          <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 mb-6 flex flex-wrap gap-4 items-center justify-between">
+          <div className="bg-white p-4 rounded-xl mb-6 flex flex-wrap gap-4 items-center justify-between" style={{ boxShadow: '0 2px 8px rgba(196, 30, 58, 0.06)', border: '1px solid rgba(196, 30, 58, 0.05)' }}>
              <div className="flex flex-wrap gap-4 items-center">
                 {/* Search */}
                 <div className="relative">
-                  <i className="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
+                  <i className="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-xs" style={{ color: '#8b6b6b' }}></i>
                   <input 
                     type="text" 
                     placeholder="搜索课程..." 
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    className="pl-8 pr-4 py-2 border border-gray-200 rounded-full text-sm w-48 lg:w-64 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all shadow-sm" 
+                    className="pl-8 pr-4 py-2 border-2 border-transparent rounded-full text-sm w-48 lg:w-64 outline-none transition-all" 
+                    style={{ backgroundColor: '#fdf8f8', color: '#2d1810' }}
+                    onFocus={(e) => e.target.style.borderColor = '#e85d75'}
+                    onBlur={(e) => e.target.style.borderColor = 'transparent'}
                   />
                 </div>
 
@@ -1174,96 +1903,153 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                    <select
                      value={filterDept}
                      onChange={(e) => setFilterDept(e.target.value)}
-                     className="appearance-none bg-gray-50 border border-gray-200 text-gray-700 py-2 pl-4 pr-8 rounded-full text-sm focus:outline-none focus:ring-1 focus:ring-primary/50 cursor-pointer"
+                     className="appearance-none py-2 pl-4 pr-8 rounded-full text-sm focus:outline-none cursor-pointer border-2 border-transparent"
+                     style={{ backgroundColor: '#fdf8f8', color: '#5c4033' }}
                    >
                      {departments.map(dept => (
                        <option key={dept} value={dept}>{dept === 'All' ? '全部部门' : dept}</option>
                      ))}
                    </select>
-                   <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-500">
+                   <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2" style={{ color: '#8b6b6b' }}>
                       <i className="fas fa-chevron-down text-xs"></i>
                    </div>
                 </div>
 
-
-             </div>
-
-             {/* Sort By */}
-             <div className="flex items-center gap-2">
-                <span className="text-sm text-gray-400">排序:</span>
+                {/* Learning Status Filter */}
                 <div className="relative">
                    <select
-                     value={sortBy}
-                     onChange={(e) => setSortBy(e.target.value)}
-                     className="appearance-none bg-white border border-gray-200 text-gray-700 py-2 pl-3 pr-8 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-primary/50 cursor-pointer font-medium"
+                     value={filterLearningStatus}
+                     onChange={(e) => setFilterLearningStatus(e.target.value as 'All' | 'pending' | 'completed')}
+                     className="appearance-none py-2 pl-4 pr-8 rounded-full text-sm focus:outline-none cursor-pointer border-2 border-transparent"
+                     style={{ backgroundColor: '#fdf8f8', color: '#5c4033' }}
                    >
-                     <option value="newest">
-                       {sortBy === 'newest' && <span className="inline-flex items-center gap-1"><i className="fas fa-check text-primary text-xs"></i></span>}
-                       最新发布
-                     </option>
-                     <option value="title">
-                       {sortBy === 'title' && <span className="inline-flex items-center gap-1"><i className="fas fa-check text-primary text-xs"></i></span>}
-                       课程名称 (A-Z)
-                     </option>
+                     <option value="All">全部状态</option>
+                     <option value="pending">待学习</option>
+                     <option value="completed">已完成</option>
                    </select>
-                   <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-500">
-                      <i className="fas fa-sort text-xs"></i>
+                   <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2" style={{ color: '#8b6b6b' }}>
+                      <i className="fas fa-chevron-down text-xs"></i>
                    </div>
                 </div>
+
+                {/* Tag Filter Button */}
+                <button
+                  onClick={() => setShowTagFilter(!showTagFilter)}
+                  className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm transition-all border-2 ${
+                    selectedTags.length > 0
+                      ? ''
+                      : ''
+                  }`}
+                  style={selectedTags.length > 0 ? { backgroundColor: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a', borderColor: '#c41e3a' } : { backgroundColor: '#fdf8f8', color: '#5c4033', borderColor: 'transparent' }}
+                >
+                  <i className="fas fa-tags"></i>
+                  <span>标签</span>
+                  {selectedTags.length > 0 && (
+                    <span className="text-white text-xs px-1.5 py-0.5 rounded-full" style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}>
+                      {selectedTags.length}
+                    </span>
+                  )}
+                </button>
+
              </div>
+
           </div>
+
+          {/* Tag Filter Panel */}
+          {showTagFilter && (
+            <div className="mb-6 animate-fade-in">
+              <TagFilter
+                selectedTags={selectedTags}
+                onTagSelect={(tag) => {
+                  if (!selectedTags.find(t => t.id === tag.id)) {
+                    setSelectedTags([...selectedTags, tag]);
+                  }
+                }}
+                onTagRemove={(tagId) => {
+                  setSelectedTags(selectedTags.filter(t => t.id !== tagId));
+                }}
+                onClearAll={() => setSelectedTags([])}
+                isVisible={showTagFilter}
+              />
+            </div>
+          )}
 
           {/* Course Grid */}
           {filteredAndSortedCourses.length > 0 ? (
             <React.Fragment>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                {currentCourses.map(course => (
-                  <div 
-                    key={course.id} 
+                {currentCourses.map(course => {
+                  // 处理课程封面图 - 如果是 picsum 随机图片或不存在，使用默认封面
+                  // 如果 thumbnail 是相对路径（以 /uploads 开头），拼接 API_BASE_URL
+                  let courseThumbnail = '/default-course.png';
+                  if (course.thumbnail && !course.thumbnail.includes('picsum.photos')) {
+                    courseThumbnail = course.thumbnail.startsWith('/uploads')
+                      ? `${API_BASE_URL}${course.thumbnail}`
+                      : course.thumbnail;
+                  }
+                  return (
+                  <div
+                    key={course.id}
                     onClick={() => handleCourseClick(course)}
-                    className="bg-white rounded-2xl shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer overflow-hidden group border border-gray-100"
+                    className="bg-white rounded-2xl hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer overflow-hidden group"
+                    style={{ boxShadow: '0 2px 8px rgba(196, 30, 58, 0.06)', border: '1px solid rgba(196, 30, 58, 0.05)' }}
                   >
-                    <div className="relative aspect-video bg-gray-100 overflow-hidden">
-                      {course.type === 'document' ? (
-                           <div className="w-full h-full flex items-center justify-center bg-gray-50">
-                               <img src={course.thumbnail} alt={course.title} className="w-full h-full object-cover opacity-50" />
-                               <i className="fas fa-file-pdf text-4xl text-red-500 absolute shadow-sm"></i>
-                           </div>
-                      ) : (
-                          <img src={course.thumbnail} alt={course.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                      )}
-                      
+                    <div className="relative aspect-video overflow-hidden" style={{ backgroundColor: '#f5eded' }}>
+                      <img src={courseThumbnail} alt={course.title} className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500" />
+
                       <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors"></div>
-                      
+
+                      {/* 置顶标识 */}
+                      {(course as any).isPinned && (
+                        <div className="absolute top-2 left-2 text-white text-[10px] px-2 py-0.5 rounded-full font-medium flex items-center gap-1 shadow-md" style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}>
+                          <i className="fas fa-thumbtack text-[8px]"></i>
+                          置顶
+                        </div>
+                      )}
+
                       {course.type === 'video' && (
                           <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-12 h-12 bg-white/90 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-300 scale-50 group-hover:scale-100 shadow-lg backdrop-blur-sm">
-                              <i className="fas fa-play text-primary ml-1"></i>
+                              <i className="fas fa-play ml-1" style={{ color: '#c41e3a' }}></i>
                           </div>
                       )}
                       
                       <div className="absolute bottom-2 right-2 bg-black/60 backdrop-blur-md text-white text-[10px] px-2 py-0.5 rounded-full font-medium">
                         {course.duration} 分钟
                       </div>
-
                     </div>
                     <div className="p-5">
                       <div className="mb-2">
-                        <h3 className="font-bold text-gray-800 line-clamp-2 text-sm leading-snug group-hover:text-primary transition-colors flex gap-2">
-                            {course.type === 'document' && <i className="fas fa-file-alt text-gray-400 mt-0.5"></i>}
+                        <h3 className="font-bold line-clamp-2 text-sm leading-snug transition-colors flex gap-2" style={{ color: '#2d1810' }}>
                             {course.title}
                         </h3>
-                        {/* 发布时间 */}
-                        <p className="text-xs text-gray-400 mt-1 flex items-center gap-1">
-                          <i className="far fa-calendar-alt"></i> 发布时间：{new Date(course.createdAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
-                        </p>
+                        {/* Course Tags */}
+                        {course.tags && course.tags.length > 0 && (
+                          <div className="mt-2">
+                            <CourseTagsDisplay
+                              tags={course.tags}
+                              maxDisplay={3}
+                              onTagClick={(tag) => {
+                                if (!selectedTags.find(t => t.id === tag.id)) {
+                                  setSelectedTags([...selectedTags, tag]);
+                                  setShowTagFilter(true);
+                                }
+                              }}
+                            />
+                          </div>
+                        )}
                       </div>
                       <div className="mb-4">
                         <div className="flex justify-between items-center mb-3">
-                          <p className="text-xs text-gray-500 flex items-center gap-1">
-                            <i className="far fa-user-circle"></i> {course.author}
-                          </p>
+                          <div className="flex items-center gap-3">
+                            <p className="text-xs flex items-center gap-1" style={{ color: '#8b6b6b' }}>
+                              <i className="far fa-user-circle"></i> {course.author}
+                            </p>
+                            <p className="text-xs flex items-center gap-1" style={{ color: '#8b6b6b' }}>
+                              <i className="far fa-calendar-alt"></i> 发布时间：{new Date(course.createdAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                            </p>
+                          </div>
                           {course.department && (
-                            <span className="text-[10px] bg-gray-100 text-gray-600 px-2 py-1 rounded-md font-medium">{course.department}</span>
+                            <span className="text-[10px] px-2 py-1 rounded-md font-medium" style={{ backgroundColor: '#f5eded', color: '#5c4033' }}>{course.department}</span>
                           )}
                         </div>
                         
@@ -1271,73 +2057,64 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                         <div className="flex flex-wrap gap-2">
                           {/* Learning status label */}
                           {allCourseProgress[course.id]?.status === 'completed' ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-green-100 text-green-800 rounded-full text-xs font-medium">
-                              <i className="fas fa-check-circle text-green-600 text-[10px]"></i>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium" style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', color: '#16a34a' }}>
+                              <i className="fas fa-check-circle text-[10px]" style={{ color: '#16a34a' }}></i>
                               已完成
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-100 text-blue-800 rounded-full text-xs font-medium">
-                              <i className="fas fa-clock text-blue-600 text-[10px]"></i>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium" style={{ backgroundColor: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a' }}>
+                              <i className="fas fa-clock text-[10px]" style={{ color: '#c41e3a' }}></i>
                               待学习
                             </span>
                           )}
                           
-                          {/* Visible departments label */}
-                          {(course.targetDepartments || course.target_departments) && (() => {
-                            // Use targetDepartments if available, otherwise use target_departments
-                            const targetDepts = course.targetDepartments || course.target_departments || [];
-                            // Always show the label, even for empty array (which means "通用")
-                            return (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-purple-100 text-purple-800 rounded-full text-xs font-medium">
-                                <i className="fas fa-building text-purple-600 text-[10px]"></i>
-                                可见部门：{(targetDepts.length === 0 || targetDepts.includes('通用')) ? '通用' : targetDepts.join('、')}
-                              </span>
-                            );
-                          })()}
-                          
-                          {course.file?.isDownloadable ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-green-100 text-green-800 rounded-full text-xs font-medium">
-                              <i className="fas fa-check-circle text-green-600 text-[10px]"></i>
-                              可下载
+                          {/* Exam association label */}
+                          {hasExam(course.id) && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium" style={{ backgroundColor: 'rgba(99, 102, 241, 0.1)', color: '#6366f1' }}>
+                              <i className="fas fa-clipboard-check text-[10px]" style={{ color: '#6366f1' }}></i>
+                              已关联考试
                             </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-red-100 text-red-800 rounded-full text-xs font-medium">
-                              <i className="fas fa-times-circle text-red-600 text-[10px]"></i>
-                              不可下载
+                          )}
+                          
+                          {course.isDownloadable && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium" style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', color: '#16a34a' }}>
+                              <i className="fas fa-check-circle text-[10px]" style={{ color: '#16a34a' }}></i>
+                              可下载
                             </span>
                           )}
                           
                           {course.expiryDate && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-100 text-amber-800 rounded-full text-xs font-medium">
-                              <i className="far fa-calendar-times text-amber-600 text-[10px]"></i>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium" style={{ backgroundColor: 'rgba(245, 158, 11, 0.1)', color: '#d97706' }}>
+                              <i className="far fa-calendar-times text-[10px]" style={{ color: '#d97706' }}></i>
                               到期: {new Date(course.expiryDate).toLocaleDateString('zh-CN')}
                             </span>
                           )}
                         </div>
                       </div>
                       
-                      <div className="flex justify-end pt-3 border-t border-gray-50">
-                        <span className="text-xs text-gray-400 group-hover:translate-x-1 transition-transform">
+                      <div className="flex justify-end pt-3" style={{ borderTop: '1px solid #fdf8f8' }}>
+                        <span className="text-xs group-hover:translate-x-1 transition-transform" style={{ color: '#8b6b6b' }}>
                             详情 <i className="fas fa-chevron-right text-[10px]"></i>
                         </span>
                       </div>
                     </div>
                   </div>
-                ))}
+                )})}
               </div>
               
               {/* Pagination */}
               {totalPages > 1 && (
-                <div className="flex items-center justify-between mt-8 bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-                  <div className="text-sm text-gray-600">
-                    共 <span className="font-semibold text-primary">{totalCourses}</span> 门课程，第 <span className="font-semibold text-primary">{currentPage}</span> 页，共 <span className="font-semibold text-primary">{totalPages}</span> 页
+                <div className="flex items-center justify-between mt-8 bg-white p-4 rounded-xl" style={{ boxShadow: '0 2px 8px rgba(196, 30, 58, 0.06)', border: '1px solid rgba(196, 30, 58, 0.05)' }}>
+                  <div className="text-sm" style={{ color: '#5c4033' }}>
+                    共 <span className="font-semibold" style={{ color: '#c41e3a' }}>{totalCourses}</span> 门课程，第 <span className="font-semibold" style={{ color: '#c41e3a' }}>{currentPage}</span> 页，共 <span className="font-semibold" style={{ color: '#c41e3a' }}>{totalPages}</span> 页
                   </div>
                   <div className="flex items-center gap-2">
                     {/* Previous Page Button */}
                     <button 
                       onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
                       disabled={currentPage === 1}
-                      className="w-10 h-10 rounded-full flex items-center justify-center text-gray-600 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      className="w-10 h-10 rounded-full flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      style={{ color: '#5c4033', backgroundColor: '#fdf8f8' }}
                     >
                       <i className="fas fa-chevron-left"></i>
                     </button>
@@ -1348,7 +2125,8 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                         <button
                           key={page}
                           onClick={() => setCurrentPage(page)}
-                          className={`w-10 h-10 rounded-full flex items-center justify-center text-sm transition-all ${currentPage === page ? 'bg-primary text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'}`}
+                          className={`w-10 h-10 rounded-full flex items-center justify-center text-sm transition-all ${currentPage === page ? 'text-white shadow-sm' : ''}`}
+                          style={currentPage === page ? { background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' } : { color: '#5c4033', backgroundColor: '#fdf8f8' }}
                         >
                           {page}
                         </button>
@@ -1359,7 +2137,8 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                     <button 
                       onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
                       disabled={currentPage === totalPages}
-                      className="w-10 h-10 rounded-full flex items-center justify-center text-gray-600 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      className="w-10 h-10 rounded-full flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      style={{ color: '#5c4033', backgroundColor: '#fdf8f8' }}
                     >
                       <i className="fas fa-chevron-right"></i>
                     </button>
@@ -1368,14 +2147,15 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
               )}
             </React.Fragment>
           ) : (
-            <div className="flex flex-col items-center justify-center py-20 bg-white rounded-2xl shadow-sm border border-gray-100">
-               <div className="w-16 h-16 bg-gray-50 rounded-full flex items-center justify-center mb-4 text-gray-300">
+            <div className="flex flex-col items-center justify-center py-20 bg-white rounded-2xl" style={{ boxShadow: '0 2px 8px rgba(196, 30, 58, 0.06)', border: '1px solid rgba(196, 30, 58, 0.05)' }}>
+               <div className="w-16 h-16 rounded-full flex items-center justify-center mb-4" style={{ backgroundColor: '#fdf8f8', color: '#d4a5a5' }}>
                   <i className="fas fa-search text-2xl"></i>
                </div>
-               <p className="text-gray-500">没有找到符合条件的课程</p>
-               <button 
-                 onClick={() => {setSearchTerm(''); setFilterDept('All');}}
-                 className="mt-4 text-primary text-sm font-medium hover:underline"
+               <p style={{ color: '#8b6b6b' }}>没有找到符合条件的课程</p>
+               <button
+                 onClick={() => {setSearchTerm(''); setFilterDept('All'); setFilterLearningStatus('All'); setSelectedTags([]);}}
+                 className="mt-4 text-sm font-medium hover:underline"
+                 style={{ color: '#c41e3a' }}
                >
                  清除所有筛选
                </button>

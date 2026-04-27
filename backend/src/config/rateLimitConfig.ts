@@ -6,17 +6,17 @@ export interface RateLimitConfig {
 }
 
 export const RATE_LIMIT_CONFIG = {
-  // 全局限流：600 QPS (预留20%冗余)
+  // 全局限流：1200 QPS
   global: {
     windowMs: 1000,
-    limit: 600,
+    limit: 1200,
     algorithm: 'token-bucket'
   },
-  // 用户级限流：25次/秒；1200次/分钟
+  // 用户级限流：50次/秒；1200次/分钟
   user: {
     second: {
       windowMs: 1000,
-      limit: 25,
+      limit: 50,
       algorithm: 'token-bucket'
     },
     minute: {
@@ -31,10 +31,10 @@ export const RATE_LIMIT_CONFIG = {
     limit: 80,
     algorithm: 'token-bucket'
   },
-  // 核心接口限流：50 QPS/接口
+  // 核心接口限流：150 QPS/接口
   core: {
     windowMs: 1000,
-    limit: 50,
+    limit: 150,
     algorithm: 'leaky-bucket'
   },
   // 后台管理限流：8次/秒；500次/分钟
@@ -50,10 +50,10 @@ export const RATE_LIMIT_CONFIG = {
       algorithm: 'token-bucket'
     }
   },
-  // 批量操作限流：5次/分钟
+  // 批量操作限流：10次/分钟
   batch: {
     windowMs: 60 * 1000,
-    limit: 5,
+    limit: 10,
     algorithm: 'leaky-bucket'
   }
 }

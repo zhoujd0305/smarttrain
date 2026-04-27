@@ -7,16 +7,32 @@ import path from 'path';
 import fs from 'fs';
 import https from 'https';
 import compression from 'compression';
+import { Server } from 'socket.io';
 import sequelize from './models';
 import userRoutes from './routes/userRoutes';
 import courseRoutes from './routes/courseRoutes';
 import examRoutes from './routes/examRoutes';
 import notificationRoutes from './routes/notificationRoutes';
+import announcementRoutes from './routes/announcementRoutes';
+import userNotificationSettingsRoutes from './routes/userNotificationSettingsRoutes';
 import fileRoutes from './routes/fileRoutes';
 import departmentRoutes from './routes/departmentRoutes';
 import dashboardRoutes from './routes/dashboardRoutes';
+import questionBankRoutes from './routes/questionBankRoutes';
+import taskRoutes from './routes/taskRoutes';
+import communicationRoutes from './routes/communicationRoutes';
+import pointRoutes from './routes/pointRoutes';
+import reactionRoutes from './routes/reactionRoutes';
+import tagRoutes from './routes/tagRoutes';
+import systemLogRoutes from './routes/systemLogRoutes';
+import examAnalysisReportRoutes from './routes/examAnalysisReportRoutes';
+import siteAnalysisReportRoutes from './routes/siteAnalysisReportRoutes';
+import siteDataDashboardRoutes from './routes/siteDataDashboardRoutes';
 import { initializeData } from './utils/initializeData';
 import { setupCronJobs } from './utils/cronJobs';
+
+// Create socket.io server instance
+export let io: Server;
 
 // Load environment variables
 dotenv.config();
@@ -28,7 +44,10 @@ const PORT = parseInt(process.env.PORT || '3002', 10);
 // Enable compression for better performance
 app.use(compression());
 
-// Configure helmet with custom CSP settings to allow iframes from localhost:3000
+// Configure helmet with custom CSP settings to allow production domain
+const PRODUCTION_DOMAIN = 'https://learning.newbund31.com';
+const isProduction = process.env.NODE_ENV === 'production';
+
 app.use(helmet({
   hsts: {
     maxAge: 31536000, // 1 year
@@ -38,19 +57,32 @@ app.use(helmet({
   frameguard: false, // Disable frameguard as we're using CSP frame-ancestors instead
   contentSecurityPolicy: {
     directives: {
-      defaultSrc: ["'self'", 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001'],
-      scriptSrc: ["'self'", "'unsafe-inline'", 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001'],
-      styleSrc: ["'self'", "'unsafe-inline'", 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001', 'https://cdnjs.cloudflare.com'],
-      imgSrc: ["'self'", 'data:', 'https://picsum.photos', 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001', 'https://via.placeholder.com'], // Add backend URL to allow loading uploaded thumbnails
-      mediaSrc: ["'self'", 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001'], // Allow media files from backend
-      objectSrc: ["'self'", 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001'], // Allow objects from backend
-      frameAncestors: ["'self'", 'http://localhost:8920', 'http://localhost:3000', 'http://localhost:8080', 'http://localhost:3001', 'https://localhost:3001'], // Allow iframes from localhost:8920 and other ports
-      frameSrc: ["'self'", 'http://localhost:8920', 'http://localhost:3000', 'http://localhost:8080', 'https://docs.google.com', 'http://localhost:8921', 'https://localhost:8921', 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001'] // Allow iframes from localhost and Google Docs Viewer
+      defaultSrc: ["'self'", 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001', PRODUCTION_DOMAIN],
+      scriptSrc: ["'self'", "'unsafe-inline'", 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001', PRODUCTION_DOMAIN],
+      styleSrc: ["'self'", "'unsafe-inline'", 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001', 'https://cdnjs.cloudflare.com', PRODUCTION_DOMAIN],
+      imgSrc: ["'self'", 'data:', 'https://picsum.photos', 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001', 'https://ui-avatars.com', 'http://localhost:8921', 'https://localhost:8921', PRODUCTION_DOMAIN, 'https://learning.newbund31.com'], // Add production domain to allow loading uploaded thumbnails
+      mediaSrc: ["'self'", 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001', PRODUCTION_DOMAIN], // Allow media files from backend
+      objectSrc: ["'self'", 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001', PRODUCTION_DOMAIN], // Allow objects from backend
+      frameAncestors: ["'self'", 'http://localhost:8920', 'http://localhost:3000', 'http://localhost:8080', 'http://localhost:3001', 'https://localhost:3001', PRODUCTION_DOMAIN], // Allow iframes from production domain
+      frameSrc: ["'self'", 'http://localhost:8920', 'http://localhost:3000', 'http://localhost:8080', 'https://docs.google.com', 'http://localhost:8921', 'https://localhost:8921', 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001', PRODUCTION_DOMAIN] // Allow iframes from production domain and Google Docs Viewer
     }
   }
 }));
+// CORS配置 - 支持开发环境和生产环境
+const corsOrigins = process.env.CORS_ORIGIN 
+  ? process.env.CORS_ORIGIN.split(',')
+  : [
+      'http://localhost:8920', 
+      'https://localhost:8920', 
+      'http://localhost:8921', 
+      'https://localhost:8921', 
+      'http://localhost:3443', 
+      'https://localhost:3443',
+      'https://learning.newbund31.com' // 生产域名
+    ];
+
 app.use(cors({
-  origin: process.env.CORS_ORIGIN || ['http://localhost:8920', 'https://localhost:8920', 'http://localhost:8921', 'https://localhost:8921', 'http://localhost:3443', 'https://localhost:3443'],
+  origin: corsOrigins,
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
@@ -81,9 +113,21 @@ app.use('/api/users', userRoutes);
 app.use('/api/courses', courseRoutes);
 app.use('/api/exams', examRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/announcements', announcementRoutes);
+app.use('/api/user-notification-settings', userNotificationSettingsRoutes);
 app.use('/api/files', fileRoutes);
 app.use('/api/departments', departmentRoutes);
 app.use('/api/dashboard', dashboardRoutes);
+app.use('/api', questionBankRoutes);
+app.use('/api', taskRoutes);
+app.use('/api/communication', communicationRoutes);
+app.use('/api/points', pointRoutes);
+app.use('/api/reactions', reactionRoutes);
+app.use('/api/tags', tagRoutes);
+app.use('/api/system-logs', systemLogRoutes);
+app.use('/api/exam-analysis-reports', examAnalysisReportRoutes);
+app.use('/api/site-analysis-reports', siteAnalysisReportRoutes);
+app.use('/api/site-data-dashboard', siteDataDashboardRoutes);
 
 // Error handling middleware
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
@@ -116,9 +160,36 @@ const startServer = async () => {
       cert: fs.readFileSync(path.resolve(__dirname, '../certs/newbund31.com.pem'))
     };
     
-    https.createServer(httpsOptions, app).listen(HTTPS_PORT, '0.0.0.0', () => {
+    const httpsServer = https.createServer(httpsOptions, app);
+    
+    // Initialize socket.io server
+    io = new Server(httpsServer, {
+      cors: {
+        origin: corsOrigins,
+        methods: ['GET', 'POST'],
+        credentials: true
+      }
+    });
+    
+    // Socket.io event handling
+    io.on('connection', (socket) => {
+      console.log(`New socket connection: ${socket.id}`);
+      
+      // Join user-specific room
+      socket.on('joinUserRoom', (userId) => {
+        socket.join(`user_${userId}`);
+        console.log(`Socket ${socket.id} joined user room: user_${userId}`);
+      });
+      
+      socket.on('disconnect', () => {
+        console.log(`Socket disconnected: ${socket.id}`);
+      });
+    });
+    
+    httpsServer.listen(HTTPS_PORT, '0.0.0.0', () => {
       console.log(`HTTPS Server is running on https://0.0.0.0:${HTTPS_PORT}`);
       console.log(`HTTPS Server is running on https://localhost:${HTTPS_PORT}`);
+      console.log(`Socket.io server is running on the same port`);
     });
   } catch (error) {
     console.error('Failed to start server:', error);

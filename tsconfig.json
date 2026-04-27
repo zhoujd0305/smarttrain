@@ -21,7 +21,11 @@
     "noEmit": true,
     "esModuleInterop": true,
     "strict": false,
-    "forceConsistentCasingInFileNames": true
+    "forceConsistentCasingInFileNames": true,
+    "typeRoots": [
+      "node_modules/@types",
+      "src/types"
+    ]
   },
   "include": [
     "*.tsx",
@@ -29,6 +33,11 @@
     "pages/**/*.tsx",
     "pages/**/*.ts",
     "services/**/*.ts",
-    "src/**/*.ts"
+    "src/**/*.ts",
+    "src/types/**/*.d.ts"
+  ],
+  "exclude": [
+    "pages/MyTasks.tsx",
+    "pages/MyTasks.tsx.bak"
   ]
 }

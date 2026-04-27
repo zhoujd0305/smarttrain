@@ -83,18 +83,18 @@ async function createAdminUser() {
     console.log('Connection has been established successfully.');
 
     // 删除现有用户（如果存在）
-    await User.destroy({ where: { email: 'admin@example.com' } });
+    await User.destroy({ where: { email: 'admin@newbund31.com' } });
     console.log('Deleted existing admin user (if any)');
 
     // 生成密码哈希
-    const password = 'Admin@123';
+    const password = 'Admin@newbund31';
     const hashedPassword = await bcrypt.hash(password, 10);
     console.log('Generated password hash:', hashedPassword);
 
     // 创建新的管理员用户
     const user = await User.create({
-      name: '管理员',
-      email: 'admin@example.com',
+      name: '系统管理员',
+      email: 'admin@newbund31.com',
       password: hashedPassword,
       department: '人事行政部',
       role: 'ENTERPRISE_ADMIN',

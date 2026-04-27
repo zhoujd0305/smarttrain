@@ -1,0 +1,76 @@
+[2026-03-13 15:07:26] 
+============================================================
+[2026-03-13 15:07:26]   KS2 API Chunk 端到端测试
+[2026-03-13 15:07:26] ============================================================
+
+[2026-03-13 15:07:26] API 基础地址: https://ks-api.newbund31.com:18000
+[2026-03-13 15:07:26] API 版本: v1 (新版 KS2 API)
+[2026-03-13 15:07:26] ✅ KS2 API 客户端创建成功
+
+[2026-03-13 15:07:26] 
+============================================================
+[2026-03-13 15:07:26]   步骤 0: 探索文件夹结构
+[2026-03-13 15:07:26] ============================================================
+
+[2026-03-13 15:07:26] ❌ 探索文件夹失败: API 请求失败: 404 Client Error: Not Found for url: https://ks-api.newbund31.com:18000/v1/folders
+[2026-03-13 15:07:26] 
+============================================================
+[2026-03-13 15:07:26]   步骤 1: 搜索 Chunks (KS2 API)
+[2026-03-13 15:07:26] ============================================================
+
+[2026-03-13 15:07:26] 搜索查询: '突发安全事件如何处理？'
+[2026-03-13 15:07:26] 返回数量: 5
+[2026-03-13 15:07:27] ❌ 搜索失败: API 请求失败: 404 Client Error: Not Found for url: https://ks-api.newbund31.com:18000/v1/chunks/search
+[2026-03-13 15:07:27] Traceback (most recent call last):
+  File "/mnt/data/smarttrain-260122-v1.2/src/kstest/test_ks2_api_e2e.py", line 78, in _request
+    response.raise_for_status()
+  File "/usr/lib/python3/dist-packages/requests/models.py", line 943, in raise_for_status
+    raise HTTPError(http_error_msg, response=self)
+requests.exceptions.HTTPError: 404 Client Error: Not Found for url: https://ks-api.newbund31.com:18000/v1/chunks/search
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/mnt/data/smarttrain-260122-v1.2/src/kstest/test_ks2_api_e2e.py", line 236, in test_search_chunks
+    results = client.search_chunks(
+  File "/mnt/data/smarttrain-260122-v1.2/src/kstest/test_ks2_api_e2e.py", line 139, in search_chunks
+    return self._request("POST", "/v1/chunks/search", json=payload)
+  File "/mnt/data/smarttrain-260122-v1.2/src/kstest/test_ks2_api_e2e.py", line 81, in _request
+    raise Exception(f"API 请求失败: {e}")
+Exception: API 请求失败: 404 Client Error: Not Found for url: https://ks-api.newbund31.com:18000/v1/chunks/search
+
+[2026-03-13 15:07:27] 
+❌ 搜索未返回结果，尝试不限制文件夹范围...
+[2026-03-13 15:07:27] 
+============================================================
+[2026-03-13 15:07:27]   步骤 1: 搜索 Chunks (KS2 API)
+[2026-03-13 15:07:27] ============================================================
+
+[2026-03-13 15:07:27] 搜索查询: '突发安全事件如何处理？'
+[2026-03-13 15:07:27] 返回数量: 5
+[2026-03-13 15:07:27] ❌ 搜索失败: API 请求失败: 404 Client Error: Not Found for url: https://ks-api.newbund31.com:18000/v1/chunks/search
+[2026-03-13 15:07:27] Traceback (most recent call last):
+  File "/mnt/data/smarttrain-260122-v1.2/src/kstest/test_ks2_api_e2e.py", line 78, in _request
+    response.raise_for_status()
+  File "/usr/lib/python3/dist-packages/requests/models.py", line 943, in raise_for_status
+    raise HTTPError(http_error_msg, response=self)
+requests.exceptions.HTTPError: 404 Client Error: Not Found for url: https://ks-api.newbund31.com:18000/v1/chunks/search
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/mnt/data/smarttrain-260122-v1.2/src/kstest/test_ks2_api_e2e.py", line 236, in test_search_chunks
+    results = client.search_chunks(
+  File "/mnt/data/smarttrain-260122-v1.2/src/kstest/test_ks2_api_e2e.py", line 139, in search_chunks
+    return self._request("POST", "/v1/chunks/search", json=payload)
+  File "/mnt/data/smarttrain-260122-v1.2/src/kstest/test_ks2_api_e2e.py", line 81, in _request
+    raise Exception(f"API 请求失败: {e}")
+Exception: API 请求失败: 404 Client Error: Not Found for url: https://ks-api.newbund31.com:18000/v1/chunks/search
+
+[2026-03-13 15:07:27] 
+❌ 搜索仍未返回结果，测试终止
+[2026-03-13 15:07:27] 
+============================================================
+[2026-03-13 15:07:27]   测试结束
+[2026-03-13 15:07:27] ============================================================
+

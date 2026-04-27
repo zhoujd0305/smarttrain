@@ -1,0 +1,844 @@
+import User from '../models/User';
+import Course from '../models/Course';
+import Exam from '../models/Exam';
+import ExamResult from '../models/ExamResult';
+import PointLog from '../models/PointLog';
+import PointOrder from '../models/PointOrder';
+import SystemLog from '../models/SystemLog';
+import CourseSession from '../models/CourseSession';
+import UserCourseRecord from '../models/UserCourseRecord';
+import { Op, Sequelize } from 'sequelize';
+
+class SiteDataDashboardService {
+  /**
+   * 获取仪表盘概览数据
+   */
+  async getDashboardOverview() {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const weekAgo = new Date(today);
+    weekAgo.setDate(weekAgo.getDate() - 7);
+    const monthAgo = new Date(today);
+    monthAgo.setMonth(monthAgo.getMonth() - 1);
+
+    // 总用户数
+    const totalUsers = await User.count();
+
+    // 今日活跃用户
+    const todayActiveUsers = await SystemLog.count({
+      distinct: true,
+      col: 'userId',
+      where: {
+        operationType: 'USER_LOGIN',
+        createdAt: { [Op.gte]: today },
+      },
+    });
+
+    // 本周活跃用户
+    const weekActiveUsers = await SystemLog.count({
+      distinct: true,
+      col: 'userId',
+      where: {
+        operationType: 'USER_LOGIN',
+        createdAt: { [Op.gte]: weekAgo },
+      },
+    });
+
+    // 本月新用户
+    const monthNewUsers = await User.count({
+      where: {
+        createdAt: { [Op.gte]: monthAgo },
+      },
+    });
+
+    // 总课程数
+    const totalCourses = await Course.count();
+
+    // 总考试数（只统计有效的正在进行中的考试：未删除、未到期、有题目、非草稿）
+    const totalExams = await Exam.count({
+      where: {
+        isDeleted: false,
+        deadline: { [Op.gte]: now },
+        totalQuestions: { [Op.gt]: 0 },
+        status: { [Op.ne]: 'draft' },
+      },
+    });
+
+    // 今日学习时长（秒）
+    const todayLearningDuration = await CourseSession.sum('duration', {
+      where: {
+        createdAt: { [Op.gte]: today },
+      },
+    }) || 0;
+
+    // 本周学习时长（秒）
+    const weekLearningDuration = await CourseSession.sum('duration', {
+      where: {
+        createdAt: { [Op.gte]: weekAgo },
+      },
+    }) || 0;
+
+    // 积分发放总数
+    const totalPointsIssued = await PointLog.sum('amount', {
+      where: { type: 'EARN' },
+    }) || 0;
+
+    // 积分消费总数
+    const totalPointsSpent = await PointLog.sum('amount', {
+      where: { type: 'SPEND' },
+    }) || 0;
+
+    return {
+      users: {
+        total: totalUsers,
+        todayActive: todayActiveUsers,
+        weekActive: weekActiveUsers,
+        monthNew: monthNewUsers,
+      },
+      content: {
+        totalCourses,
+        totalExams,
+      },
+      learning: {
+        todayDuration: todayLearningDuration,
+        weekDuration: weekLearningDuration,
+      },
+      points: {
+        totalIssued: totalPointsIssued,
+        totalSpent: Math.abs(totalPointsSpent),
+      },
+    };
+  }
+
+  /**
+   * 获取用户活跃趋势（最近30天）
+   */
+  async getUserActivityTrend(days: number = 30) {
+    const data: Array<{ date: string; activeUsers: number; newUsers: number; logins: number }> = [];
+    const today = new Date();
+
+    for (let i = days - 1; i >= 0; i--) {
+      const date = new Date(today);
+      date.setDate(date.getDate() - i);
+      const dateStr = date.toISOString().split('T')[0];
+      const dayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+      const dayEnd = new Date(dayStart);
+      dayEnd.setDate(dayEnd.getDate() + 1);
+
+      // 活跃用户
+      const activeUsers = await SystemLog.count({
+        distinct: true,
+        col: 'userId',
+        where: {
+          operationType: 'USER_LOGIN',
+          createdAt: { [Op.between]: [dayStart, dayEnd] },
+        },
+      });
+
+      // 新用户
+      const newUsers = await User.count({
+        where: {
+          createdAt: { [Op.between]: [dayStart, dayEnd] },
+        },
+      });
+
+      // 登录次数
+      const logins = await SystemLog.count({
+        where: {
+          operationType: 'USER_LOGIN',
+          createdAt: { [Op.between]: [dayStart, dayEnd] },
+        },
+      });
+
+      data.push({
+        date: dateStr,
+        activeUsers,
+        newUsers,
+        logins,
+      });
+    }
+
+    return data;
+  }
+
+  /**
+   * 获取部门考试统计
+   */
+  async getDepartmentExamStats() {
+    try {
+      // 获取所有考试结果
+      const examResults = await ExamResult.findAll({
+        attributes: ['userId', 'score', 'isPassed'],
+      });
+
+      // 如果没有考试结果，返回空数组
+      if (!examResults || examResults.length === 0) {
+        return [];
+      }
+
+      // 获取所有相关用户
+      const userIds = [...new Set(examResults.map((r: any) => r.userId).filter(Boolean))];
+      
+      // 如果没有有效用户ID，返回空数组
+      if (userIds.length === 0) {
+        return [];
+      }
+
+      const users = await User.findAll({
+        where: { id: { [Op.in]: userIds } },
+        attributes: ['id', 'department'],
+      });
+
+      // 创建用户ID到部门的映射
+      const userDeptMap = new Map(users.map((u) => [u.id, u.department || '未分配']));
+
+      const departmentStats: Record<string, {
+        department: string;
+        participantCount: number;
+        avgScore: number;
+        passRate: number;
+        totalExams: number;
+      }> = {};
+
+      examResults.forEach((result: any) => {
+        if (!result.userId) return;
+        
+        const dept = userDeptMap.get(result.userId) || '未分配';
+        if (!departmentStats[dept]) {
+          departmentStats[dept] = {
+            department: dept,
+            participantCount: 0,
+            avgScore: 0,
+            passRate: 0,
+            totalExams: 0,
+          };
+        }
+        departmentStats[dept].participantCount++;
+        departmentStats[dept].avgScore += result.score || 0;
+        if (result.isPassed) {
+          departmentStats[dept].passRate++;
+        }
+        departmentStats[dept].totalExams++;
+      });
+
+      // 计算平均值并排序
+      const result = Object.values(departmentStats).map((dept) => ({
+        ...dept,
+        avgScore: dept.participantCount > 0 ? Math.round((dept.avgScore / dept.participantCount) * 10) / 10 : 0,
+        passRate: dept.participantCount > 0 ? Math.round((dept.passRate / dept.participantCount) * 1000) / 10 : 0,
+      }));
+
+      return result.sort((a, b) => b.avgScore - a.avgScore);
+    } catch (error) {
+      console.error('[SiteDataDashboardService] getDepartmentExamStats error:', error);
+      return [];
+    }
+  }
+
+  /**
+   * 获取积分排行榜
+   * 使用用户当前积分余额(pointBalance)排序，与积分管理中的剩余积分一致
+   */
+  async getPointsLeaderboard(limit: number = 10) {
+    // 直接使用 User 表的 point_balance 字段获取当前剩余积分
+    const users = await User.findAll({
+      attributes: ['id', 'name', 'department', 'pointBalance'],
+      where: {
+        pointBalance: {
+          [Op.gt]: 0, // 只查询积分大于0的用户
+        },
+      },
+      order: [['point_balance', 'DESC']],
+      limit,
+      raw: true,
+    });
+
+    return users.map((user: any, index: number) => ({
+      rank: index + 1,
+      userId: user.id,
+      userName: user.name || '未知用户',
+      department: user.department || '未分配',
+      points: user.pointBalance || 0,
+    }));
+  }
+
+  /**
+   * 获取学习时长排行榜
+   */
+  async getLearningDurationLeaderboard(limit: number = 10) {
+    // 获取用户总学习时长
+    const userLearningStats = await CourseSession.findAll({
+      attributes: [
+        'userId',
+        [Sequelize.fn('SUM', Sequelize.col('duration')), 'totalDuration'],
+        [Sequelize.fn('COUNT', Sequelize.col('id')), 'sessionCount'],
+      ],
+      group: ['userId'],
+      order: [[Sequelize.fn('SUM', Sequelize.col('duration')), 'DESC']],
+      limit,
+      raw: true,
+    });
+
+    const userIds = userLearningStats.map((s: any) => s.userId);
+    const users = await User.findAll({
+      where: { id: { [Op.in]: userIds } },
+      attributes: ['id', 'name', 'department'],
+    });
+    const userMap = new Map(users.map((u) => [u.id, u]));
+
+    return userLearningStats.map((stat: any, index: number) => {
+      const user = userMap.get(stat.userId);
+      return {
+        rank: index + 1,
+        userId: stat.userId,
+        userName: user?.name || '未知用户',
+        department: user?.department || '未分配',
+        totalDuration: parseInt(stat.totalDuration) || 0,
+        sessionCount: parseInt(stat.sessionCount) || 0,
+      };
+    });
+  }
+
+  /**
+   * 获取热门课程排行
+   */
+  async getTopCourses(limit: number = 10) {
+    const courseStats = await CourseSession.findAll({
+      attributes: [
+        'courseId',
+        [Sequelize.fn('SUM', Sequelize.col('duration')), 'totalDuration'],
+        [Sequelize.fn('COUNT', Sequelize.fn('DISTINCT', Sequelize.col('user_id'))), 'learnerCount'],
+        [Sequelize.fn('COUNT', Sequelize.col('id')), 'sessionCount'],
+      ],
+      group: ['courseId'],
+      order: [[Sequelize.fn('SUM', Sequelize.col('duration')), 'DESC']],
+      limit,
+      raw: true,
+    });
+
+    const courseIds = courseStats.map((s: any) => s.courseId);
+    const courses = await Course.findAll({
+      where: { id: { [Op.in]: courseIds } },
+      attributes: ['id', 'title', 'thumbnail'],
+    });
+    const courseMap = new Map(courses.map((c) => [c.id, c]));
+
+    return courseStats.map((stat: any, index: number) => {
+      const course = courseMap.get(stat.courseId);
+      return {
+        rank: index + 1,
+        courseId: stat.courseId,
+        courseName: course?.title || '未知课程',
+        coverImage: course?.thumbnail,
+        totalDuration: parseInt(stat.totalDuration) || 0,
+        learnerCount: parseInt(stat.learnerCount) || 0,
+        sessionCount: parseInt(stat.sessionCount) || 0,
+      };
+    });
+  }
+
+  /**
+   * 获取学习趋势（最近30天）
+   */
+  async getLearningTrend(days: number = 30) {
+    const data: Array<{
+      date: string;
+      totalDuration: number;
+      sessionCount: number;
+      activeLearners: number;
+    }> = [];
+    const today = new Date();
+
+    for (let i = days - 1; i >= 0; i--) {
+      const date = new Date(today);
+      date.setDate(date.getDate() - i);
+      const dateStr = date.toISOString().split('T')[0];
+      const dayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+      const dayEnd = new Date(dayStart);
+      dayEnd.setDate(dayEnd.getDate() + 1);
+
+      // 总学习时长
+      const totalDuration = await CourseSession.sum('duration', {
+        where: {
+          createdAt: { [Op.between]: [dayStart, dayEnd] },
+        },
+      }) || 0;
+
+      // 学习会话数
+      const sessionCount = await CourseSession.count({
+        where: {
+          createdAt: { [Op.between]: [dayStart, dayEnd] },
+        },
+      });
+
+      // 活跃学习人数
+      const activeLearners = await CourseSession.count({
+        distinct: true,
+        col: 'userId',
+        where: {
+          createdAt: { [Op.between]: [dayStart, dayEnd] },
+        },
+      });
+
+      data.push({
+        date: dateStr,
+        totalDuration,
+        sessionCount,
+        activeLearners,
+      });
+    }
+
+    return data;
+  }
+
+  /**
+   * 获取考试趋势（最近30天）
+   */
+  async getExamTrend(days: number = 30) {
+    const data: Array<{
+      date: string;
+      examCount: number;
+      participantCount: number;
+      avgScore: number;
+      passRate: number;
+    }> = [];
+    const today = new Date();
+
+    for (let i = days - 1; i >= 0; i--) {
+      const date = new Date(today);
+      date.setDate(date.getDate() - i);
+      const dateStr = date.toISOString().split('T')[0];
+      const dayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+      const dayEnd = new Date(dayStart);
+      dayEnd.setDate(dayEnd.getDate() + 1);
+
+      // 考试数
+      const examCount = await Exam.count({
+        where: {
+          createdAt: { [Op.between]: [dayStart, dayEnd] },
+        },
+      });
+
+      // 考试结果
+      const examResults = await ExamResult.findAll({
+        where: {
+          createdAt: { [Op.between]: [dayStart, dayEnd] },
+        },
+      });
+
+      const participantCount = examResults.length;
+      const avgScore = participantCount > 0
+        ? examResults.reduce((sum, r) => sum + r.score, 0) / participantCount
+        : 0;
+      const passRate = participantCount > 0
+        ? (examResults.filter((r) => r.isPassed).length / participantCount) * 100
+        : 0;
+
+      data.push({
+        date: dateStr,
+        examCount,
+        participantCount,
+        avgScore: Math.round(avgScore * 10) / 10,
+        passRate: Math.round(passRate * 10) / 10,
+      });
+    }
+
+    return data;
+  }
+
+  /**
+   * 获取部门学习统计
+   */
+  async getDepartmentLearningStats() {
+    const userSessions = await CourseSession.findAll({
+      include: [{
+        model: User,
+        as: 'user',
+        attributes: ['department'],
+      }],
+    });
+
+    const departmentStats: Record<string, {
+      department: string;
+      totalDuration: number;
+      learnerCount: number;
+      avgDuration: number;
+      sessionCount: number;
+    }> = {};
+
+    const userIds = [...new Set(userSessions.map((s: any) => s.userId))];
+    const users = await User.findAll({
+      where: { id: { [Op.in]: userIds } },
+      attributes: ['id', 'department'],
+    });
+    const userMap = new Map(users.map((u) => [u.id, u]));
+
+    userSessions.forEach((session: any) => {
+      const user = userMap.get(session.userId);
+      const dept = user?.department || '未分配';
+      if (!departmentStats[dept]) {
+        departmentStats[dept] = {
+          department: dept,
+          totalDuration: 0,
+          learnerCount: 0,
+          avgDuration: 0,
+          sessionCount: 0,
+        };
+      }
+      departmentStats[dept].totalDuration += session.duration || 0;
+      departmentStats[dept].sessionCount++;
+    });
+
+    // 计算各部门学习人数
+    for (const dept of Object.keys(departmentStats)) {
+      const deptUserIds = userSessions
+        .filter((s: any) => {
+          const user = userMap.get(s.userId);
+          return (user?.department || '未分配') === dept;
+        })
+        .map((s: any) => s.userId);
+      const uniqueUsers = [...new Set(deptUserIds)];
+      departmentStats[dept].learnerCount = uniqueUsers.length;
+      departmentStats[dept].avgDuration = uniqueUsers.length > 0
+        ? departmentStats[dept].totalDuration / uniqueUsers.length
+        : 0;
+    }
+
+    const result = Object.values(departmentStats).map((dept) => ({
+      ...dept,
+      avgDuration: Math.round(dept.avgDuration),
+    }));
+
+    return result.sort((a, b) => b.totalDuration - a.totalDuration);
+  }
+
+  /**
+   * 搜索用户建议（自动完成）
+   */
+  async searchUserSuggestions(keyword: string) {
+    const users = await User.findAll({
+      where: {
+        [Op.or]: [
+          { email: { [Op.iLike]: `%${keyword}%` } },
+          { name: { [Op.iLike]: `%${keyword}%` } },
+        ],
+      },
+      attributes: ['id', 'name', 'email', 'department'],
+      limit: 10,
+    });
+
+    return users.map((user) => ({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      department: user.department,
+    }));
+  }
+
+  /**
+   * 搜索用户学习时长数据
+   */
+  async searchUserLearningDuration(keyword: string) {
+    // 1. 搜索用户（根据邮箱或姓名）
+    const users = await User.findAll({
+      where: {
+        [Op.or]: [
+          { email: { [Op.iLike]: `%${keyword}%` } },
+          { name: { [Op.iLike]: `%${keyword}%` } },
+        ],
+      },
+      attributes: ['id', 'name', 'email', 'department', 'role', 'status', 'createdAt', 'lastActive'],
+      limit: 20,
+    });
+
+    if (users.length === 0) {
+      return {
+        users: [],
+        totalStats: {
+          totalDuration: 0,
+          totalSessions: 0,
+          totalCourses: 0,
+        },
+      };
+    }
+
+    const userIds = users.map((u) => u.id);
+
+    // 2. 获取这些用户的学习记录
+    const sessions = await CourseSession.findAll({
+      where: {
+        userId: { [Op.in]: userIds },
+      },
+      include: [
+        {
+          model: Course,
+          as: 'course',
+          attributes: ['id', 'title', 'author'],
+        },
+        {
+          model: User,
+          as: 'user',
+          attributes: ['id', 'name', 'email', 'department'],
+        },
+      ],
+      order: [['createdAt', 'DESC']],
+    });
+
+    // 3. 按课程汇总学习数据
+    const courseStats: Record<string, {
+      courseId: string;
+      courseName: string;
+      author: string;
+      totalDuration: number;
+      sessionCount: number;
+      lastStudyTime: Date | null;
+      userIds: Set<string>;
+    }> = {};
+
+    sessions.forEach((session: any) => {
+      const courseId = session.courseId;
+      if (!courseStats[courseId]) {
+        courseStats[courseId] = {
+          courseId,
+          courseName: session.course?.title || '未知课程',
+          author: session.course?.author || '未知作者',
+          totalDuration: 0,
+          sessionCount: 0,
+          lastStudyTime: null,
+          userIds: new Set(),
+        };
+      }
+      courseStats[courseId].totalDuration += session.duration || 0;
+      courseStats[courseId].sessionCount++;
+      courseStats[courseId].userIds.add(session.userId);
+      if (session.endTime && (!courseStats[courseId].lastStudyTime || session.endTime > courseStats[courseId].lastStudyTime)) {
+        courseStats[courseId].lastStudyTime = session.endTime;
+      }
+    });
+
+    // 4. 转换为数组并排序
+    const courseList = Object.values(courseStats)
+      .map((course, index) => ({
+        rank: index + 1,
+        courseId: course.courseId,
+        courseName: course.courseName,
+        author: course.author,
+        totalDuration: course.totalDuration,
+        sessionCount: course.sessionCount,
+        learnerCount: course.userIds.size,
+        lastStudyTime: course.lastStudyTime,
+      }))
+      .sort((a, b) => b.totalDuration - a.totalDuration);
+
+    // 重新设置排名
+    courseList.forEach((course, index) => {
+      course.rank = index + 1;
+    });
+
+    // 5. 计算总计统计
+    const totalStats = {
+      totalDuration: sessions.reduce((sum, s: any) => sum + (s.duration || 0), 0),
+      totalSessions: sessions.length,
+      totalCourses: Object.keys(courseStats).length,
+    };
+
+    // 6. 构建用户列表（包含个人统计）
+    const userList = users.map((user) => {
+      const userSessions = sessions.filter((s: any) => s.userId === user.id);
+      const userCourseIds = [...new Set(userSessions.map((s: any) => s.courseId))];
+      const totalDuration = userSessions.reduce((sum, s: any) => sum + (s.duration || 0), 0);
+
+      return {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        department: user.department,
+        role: user.role,
+        status: user.status,
+        createdAt: user.createdAt,
+        lastActive: user.lastActive,
+        totalDuration,
+        sessionCount: userSessions.length,
+        courseCount: userCourseIds.length,
+      };
+    });
+
+    return {
+      users: userList,
+      courseList,
+      totalStats,
+    };
+  }
+
+  /**
+   * 获取所有用户的学习时长数据（用于初始展示）
+   */
+  async getAllUserLearningDuration() {
+    // 1. 获取所有用户
+    const users = await User.findAll({
+      attributes: ['id', 'name', 'email', 'department', 'role', 'status', 'createdAt', 'lastActive'],
+    });
+
+    if (users.length === 0) {
+      return {
+        users: [],
+        courseList: [],
+        totalStats: {
+          totalDuration: 0,
+          totalSessions: 0,
+          totalCourses: 0,
+        },
+      };
+    }
+
+    const userIds = users.map((u) => u.id);
+
+    // 2. 获取所有用户的学习记录
+    const sessions = await CourseSession.findAll({
+      where: {
+        userId: { [Op.in]: userIds },
+      },
+      include: [
+        {
+          model: Course,
+          as: 'course',
+          attributes: ['id', 'title', 'author'],
+        },
+        {
+          model: User,
+          as: 'user',
+          attributes: ['id', 'name', 'email', 'department'],
+        },
+      ],
+      order: [['createdAt', 'DESC']],
+    });
+
+    // 3. 按课程汇总学习数据
+    const courseStats: Record<string, {
+      courseId: string;
+      courseName: string;
+      author: string;
+      totalDuration: number;
+      sessionCount: number;
+      lastStudyTime: Date | null;
+      userIds: Set<string>;
+    }> = {};
+
+    sessions.forEach((session: any) => {
+      const courseId = session.courseId;
+      if (!courseStats[courseId]) {
+        courseStats[courseId] = {
+          courseId,
+          courseName: session.course?.title || '未知课程',
+          author: session.course?.author || '未知作者',
+          totalDuration: 0,
+          sessionCount: 0,
+          lastStudyTime: null,
+          userIds: new Set(),
+        };
+      }
+      courseStats[courseId].totalDuration += session.duration || 0;
+      courseStats[courseId].sessionCount++;
+      courseStats[courseId].userIds.add(session.userId);
+      if (session.endTime && (!courseStats[courseId].lastStudyTime || session.endTime > courseStats[courseId].lastStudyTime)) {
+        courseStats[courseId].lastStudyTime = session.endTime;
+      }
+    });
+
+    // 4. 转换为数组并排序
+    const courseList = Object.values(courseStats)
+      .map((course, index) => ({
+        rank: index + 1,
+        courseId: course.courseId,
+        courseName: course.courseName,
+        author: course.author,
+        totalDuration: course.totalDuration,
+        sessionCount: course.sessionCount,
+        learnerCount: course.userIds.size,
+        lastStudyTime: course.lastStudyTime,
+      }))
+      .sort((a, b) => b.totalDuration - a.totalDuration);
+
+    // 重新设置排名
+    courseList.forEach((course, index) => {
+      course.rank = index + 1;
+    });
+
+    // 5. 计算总计统计
+    const totalStats = {
+      totalDuration: sessions.reduce((sum, s: any) => sum + (s.duration || 0), 0),
+      totalSessions: sessions.length,
+      totalCourses: Object.keys(courseStats).length,
+    };
+
+    // 6. 构建用户列表（包含个人统计）
+    const userList = users.map((user) => {
+      const userSessions = sessions.filter((s: any) => s.userId === user.id);
+      const userCourseIds = [...new Set(userSessions.map((s: any) => s.courseId))];
+      const totalDuration = userSessions.reduce((sum, s: any) => sum + (s.duration || 0), 0);
+
+      return {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        department: user.department,
+        role: user.role,
+        status: user.status,
+        createdAt: user.createdAt,
+        lastActive: user.lastActive,
+        totalDuration,
+        sessionCount: userSessions.length,
+        courseCount: userCourseIds.length,
+      };
+    });
+
+    return {
+      users: userList,
+      courseList,
+      totalStats,
+    };
+  }
+
+  /**
+   * 清空用户学习时长数据
+   */
+  async clearUserLearningDuration(userIds: string[]) {
+    const transaction = await CourseSession.sequelize!.transaction();
+
+    try {
+      // 1. 删除 course_sessions 表中的记录
+      const deletedSessions = await CourseSession.destroy({
+        where: {
+          userId: { [Op.in]: userIds },
+        },
+        transaction,
+      });
+
+      // 2. 重置 user_course_records 表中的进度
+      const [updatedRecords] = await UserCourseRecord.update(
+        {
+          finishedDuration: 0,
+        },
+        {
+          where: {
+            userId: { [Op.in]: userIds },
+          },
+          transaction,
+        }
+      );
+
+      await transaction.commit();
+
+      return {
+        clearedCount: userIds.length,
+        deletedSessions,
+        updatedRecords,
+      };
+    } catch (error) {
+      await transaction.rollback();
+      throw error;
+    }
+  }
+}
+
+export default new SiteDataDashboardService();

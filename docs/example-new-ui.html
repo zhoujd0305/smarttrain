@@ -1,0 +1,2340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智慧培训系统 - 全新UI方案</title>
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600;700&family=Noto+Sans+SC:wght@300;400;500;600;700&family=Crimson+Text:wght@400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        /* ============================================
+           智慧培训系统 - 全新UI设计方案
+           基于原建筑优雅主题进行布局优化与视觉升级
+           ============================================ */
+        :root {
+            /* 渐变主色调 - 保持原设计粉紫渐变 */
+            --gradient-hero: linear-gradient(135deg, #c41e3a 0%, #e85d75 30%, #d4a5a5 70%, #e8d5d5 100%);
+            --gradient-soft: linear-gradient(180deg, #fdf2f2 0%, #f8e8e8 50%, #f5e0e0 100%);
+            --gradient-card: linear-gradient(145deg, #ffffff 0%, #fdf8f8 100%);
+            --gradient-warm: linear-gradient(135deg, #fff9f5 0%, #fdf2f2 100%);
+
+            /* 主色 */
+            --color-primary: #c41e3a;
+            --color-secondary: #e85d75;
+            --color-accent: #8b4513;
+            --color-warm: #d4a574;
+
+            /* 背景 */
+            --bg-primary: #fdf8f8;
+            --bg-secondary: #ffffff;
+            --bg-tertiary: #f5eded;
+            --bg-elevated: #ffffff;
+
+            /* 文字 */
+            --text-primary: #2d1810;
+            --text-secondary: #5c4033;
+            --text-muted: #8b6b6b;
+            --text-inverse: #ffffff;
+
+            /* 阴影 */
+            --shadow-sm: 0 2px 8px rgba(196, 30, 58, 0.06);
+            --shadow-md: 0 8px 24px rgba(196, 30, 58, 0.1);
+            --shadow-lg: 0 16px 48px rgba(196, 30, 58, 0.12);
+            --shadow-xl: 0 24px 64px rgba(196, 30, 58, 0.15);
+            --shadow-architectural: 12px 12px 0 rgba(196, 30, 58, 0.08);
+
+            /* 字体 */
+            --font-display: 'Playfair Display', 'Noto Sans SC', serif;
+            --font-body: 'Noto Sans SC', -apple-system, sans-serif;
+            --font-accent: 'Crimson Text', serif;
+
+            /* 混合圆角 */
+            --corner-sharp: 0px;
+            --corner-subtle: 4px;
+            --corner-soft: 12px;
+            --corner-round: 24px;
+            --corner-full: 50%;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: var(--font-body);
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* ============================================
+           导航栏 - 悬浮玻璃质感升级版
+           ============================================ */
+        .navbar {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(20px) saturate(180%);
+            height: 76px;
+            display: flex;
+            align-items: center;
+            padding: 0 48px;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 1000;
+            box-shadow: var(--shadow-sm);
+            border-bottom: 1px solid rgba(196, 30, 58, 0.05);
+        }
+
+        .navbar-logo {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-right: 60px;
+        }
+
+        /* Logo - 31的几何抽象 */
+        .logo-mark {
+            position: relative;
+            width: 48px;
+            height: 48px;
+        }
+
+        .logo-arc {
+            position: absolute;
+            width: 36px;
+            height: 36px;
+            background: var(--gradient-hero);
+            border-radius: 50% 50% 0 50%;
+            transform: rotate(-45deg);
+            top: 6px;
+            left: 0;
+        }
+
+        .logo-line {
+            position: absolute;
+            width: 5px;
+            height: 32px;
+            background: var(--color-primary);
+            right: 6px;
+            top: 8px;
+            border-radius: 2px;
+        }
+
+        .logo-text {
+            font-family: var(--font-display);
+            font-size: 24px;
+            font-weight: 600;
+            color: var(--text-primary);
+            letter-spacing: 1px;
+        }
+
+        /* 导航功能 - 几何胶囊 */
+        .nav-functions {
+            display: flex;
+            gap: 8px;
+            flex: 1;
+        }
+
+        .nav-function {
+            padding: 12px 24px;
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: all 0.3s ease;
+            border-radius: var(--corner-sharp);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .nav-function::before {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 3px;
+            background: var(--gradient-hero);
+            transform: scaleX(0);
+            transition: transform 0.3s ease;
+        }
+
+        .nav-function:hover {
+            color: var(--color-primary);
+            background: rgba(196, 30, 58, 0.04);
+        }
+
+        .nav-function.active {
+            color: var(--color-primary);
+            background: linear-gradient(180deg, transparent 0%, rgba(196, 30, 58, 0.06) 100%);
+        }
+
+        .nav-function.active::before {
+            transform: scaleX(1);
+        }
+
+        /* 用户信息 - 极简 */
+        .nav-user {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 16px;
+            background: var(--bg-tertiary);
+            border-radius: var(--corner-round);
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .nav-user:hover {
+            background: var(--gradient-soft);
+        }
+
+        .user-avatar {
+            width: 32px;
+            height: 32px;
+            background: var(--gradient-hero);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            color: white;
+        }
+
+        /* ============================================
+           主容器 - 全新布局结构
+           ============================================ */
+        .main-container {
+            display: flex;
+            min-height: 100vh;
+            padding-top: 76px;
+        }
+
+        /* ============================================
+           侧边栏 - 升级文件柜设计
+           ============================================ */
+        .sidebar {
+            width: 280px;
+            background: var(--bg-secondary);
+            display: flex;
+            flex-direction: column;
+            position: fixed;
+            height: calc(100vh - 76px);
+            box-shadow: var(--shadow-md);
+            z-index: 100;
+        }
+
+        .sidebar-header {
+            padding: 28px 24px;
+            background: var(--gradient-soft);
+            border-bottom: 1px solid rgba(196, 30, 58, 0.05);
+        }
+
+        /* 新建按钮 - 柔和渐变 */
+        .new-chat-btn {
+            width: 100%;
+            padding: 16px 24px;
+            background: var(--gradient-hero);
+            border: none;
+            color: white;
+            border-radius: var(--corner-soft);
+            cursor: pointer;
+            font-size: 15px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            transition: all 0.3s ease;
+            box-shadow: var(--shadow-md);
+        }
+
+        .new-chat-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-lg);
+        }
+
+        .history-section {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+        }
+
+        .history-header {
+            padding: 16px 4px;
+            margin-bottom: 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .history-title {
+            font-family: var(--font-accent);
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: 2px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+        }
+
+        .history-filter {
+            font-size: 12px;
+            color: var(--color-secondary);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        /* 历史记录 - 混合几何 */
+        .history-item {
+            padding: 18px 20px;
+            margin-bottom: 12px;
+            background: var(--bg-primary);
+            border-radius: var(--corner-soft) 0 var(--corner-soft) var(--corner-soft);
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .history-item::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 0;
+            height: 0;
+            border-style: solid;
+            border-width: 0 16px 16px 0;
+            border-color: transparent var(--color-secondary) transparent transparent;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .history-item:hover {
+            background: white;
+            box-shadow: var(--shadow-md);
+            transform: translateX(6px);
+        }
+
+        .history-item:hover::before {
+            opacity: 0.6;
+        }
+
+        .history-item.active {
+            background: white;
+            box-shadow: var(--shadow-md);
+        }
+
+        .history-item.active::before {
+            opacity: 1;
+        }
+
+        .history-item-title {
+            font-size: 14px;
+            font-weight: 500;
+            color: var(--text-primary);
+            margin-bottom: 6px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .history-item-preview {
+            font-size: 12px;
+            color: var(--text-muted);
+            line-height: 1.5;
+        }
+
+        .history-item-time {
+            font-size: 11px;
+            color: var(--color-secondary);
+            margin-top: 10px;
+            font-weight: 500;
+        }
+
+        /* ============================================
+           内容区域 - 全新布局
+           ============================================ */
+        .content-area {
+            flex: 1;
+            margin-left: 280px;
+            display: flex;
+            flex-direction: column;
+            background: var(--bg-primary);
+        }
+
+        /* ============================================
+           顶部仪表板 - 新增设计
+           ============================================ */
+        .dashboard-header {
+            background: white;
+            padding: 32px 40px;
+            box-shadow: var(--shadow-sm);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .dashboard-header::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 4px;
+            height: 100%;
+            background: var(--gradient-hero);
+        }
+
+        .dashboard-title {
+            font-family: var(--font-display);
+            font-size: 28px;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 8px;
+        }
+
+        .dashboard-subtitle {
+            font-size: 14px;
+            color: var(--text-muted);
+        }
+
+        /* 统计卡片网格 */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 20px;
+            padding: 24px 40px;
+            background: white;
+            border-bottom: 1px solid rgba(196, 30, 58, 0.05);
+        }
+
+        .stat-card {
+            background: var(--bg-primary);
+            padding: 24px;
+            border-radius: var(--corner-soft);
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-4px);
+            box-shadow: var(--shadow-md);
+        }
+
+        .stat-card::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 60px;
+            height: 60px;
+            background: var(--gradient-hero);
+            opacity: 0.05;
+            border-radius: 0 0 0 60px;
+        }
+
+        .stat-label {
+            font-size: 12px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 8px;
+        }
+
+        .stat-value {
+            font-family: var(--font-display);
+            font-size: 32px;
+            font-weight: 600;
+            color: var(--color-primary);
+            margin-bottom: 4px;
+        }
+
+        .stat-change {
+            font-size: 12px;
+            color: var(--color-secondary);
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .stat-change.positive {
+            color: #22c55e;
+        }
+
+        /* ============================================
+           主内容区 - 双栏布局
+           ============================================ */
+        .main-content {
+            flex: 1;
+            display: flex;
+            padding: 24px 40px;
+            gap: 24px;
+            overflow: hidden;
+        }
+
+        /* 左侧内容区 */
+        .content-left {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+            overflow-y: auto;
+        }
+
+        /* 右侧辅助区 */
+        .content-right {
+            width: 320px;
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+        }
+
+        /* ============================================
+           卡片组件 - 升级版
+           ============================================ */
+        .card {
+            background: white;
+            border-radius: var(--corner-soft);
+            box-shadow: var(--shadow-sm);
+            overflow: hidden;
+            transition: all 0.3s ease;
+        }
+
+        .card:hover {
+            box-shadow: var(--shadow-md);
+        }
+
+        .card-header {
+            padding: 20px 24px;
+            border-bottom: 1px solid rgba(196, 30, 58, 0.05);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .card-title {
+            font-family: var(--font-display);
+            font-size: 18px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .card-action {
+            font-size: 13px;
+            color: var(--color-secondary);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .card-body {
+            padding: 24px;
+        }
+
+        /* ============================================
+           培训项目列表 - 升级版
+           ============================================ */
+        .training-list {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .training-item {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            padding: 20px;
+            background: var(--bg-primary);
+            border-radius: var(--corner-soft);
+            transition: all 0.3s ease;
+            cursor: pointer;
+            border-left: 4px solid transparent;
+        }
+
+        .training-item:hover {
+            background: white;
+            box-shadow: var(--shadow-sm);
+            border-left-color: var(--color-primary);
+            transform: translateX(4px);
+        }
+
+        .training-icon {
+            width: 56px;
+            height: 56px;
+            background: var(--gradient-hero);
+            border-radius: var(--corner-soft);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            color: white;
+            flex-shrink: 0;
+        }
+
+        .training-icon.completed {
+            background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
+        }
+
+        .training-icon.in-progress {
+            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+        }
+
+        .training-info {
+            flex: 1;
+        }
+
+        .training-title {
+            font-size: 15px;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 4px;
+        }
+
+        .training-meta {
+            font-size: 12px;
+            color: var(--text-muted);
+            display: flex;
+            gap: 12px;
+        }
+
+        .training-progress {
+            width: 120px;
+        }
+
+        .progress-bar {
+            height: 6px;
+            background: var(--bg-tertiary);
+            border-radius: 3px;
+            overflow: hidden;
+            margin-bottom: 6px;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: var(--gradient-hero);
+            border-radius: 3px;
+            transition: width 0.5s ease;
+        }
+
+        .progress-text {
+            font-size: 12px;
+            color: var(--text-muted);
+            text-align: right;
+        }
+
+        .training-status {
+            padding: 6px 12px;
+            border-radius: var(--corner-round);
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        .training-status.completed {
+            background: rgba(34, 197, 94, 0.1);
+            color: #16a34a;
+        }
+
+        .training-status.in-progress {
+            background: rgba(245, 158, 11, 0.1);
+            color: #d97706;
+        }
+
+        .training-status.pending {
+            background: rgba(139, 107, 107, 0.1);
+            color: var(--text-muted);
+        }
+
+        /* ============================================
+           快速操作区 - 新增设计
+           ============================================ */
+        .quick-actions {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+        }
+
+        .quick-action-btn {
+            padding: 20px;
+            background: white;
+            border: 2px solid transparent;
+            border-radius: var(--corner-soft);
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            text-align: center;
+        }
+
+        .quick-action-btn:hover {
+            border-color: var(--color-secondary);
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-md);
+        }
+
+        .quick-action-icon {
+            width: 48px;
+            height: 48px;
+            background: var(--gradient-soft);
+            border-radius: var(--corner-soft);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            color: var(--color-primary);
+        }
+
+        .quick-action-label {
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-primary);
+        }
+
+        /* ============================================
+           学习路径 - 新增设计
+           ============================================ */
+        .learning-path {
+            position: relative;
+            padding-left: 32px;
+        }
+
+        .learning-path::before {
+            content: '';
+            position: absolute;
+            left: 11px;
+            top: 8px;
+            bottom: 8px;
+            width: 2px;
+            background: linear-gradient(180deg, var(--color-primary) 0%, var(--bg-tertiary) 100%);
+        }
+
+        .path-item {
+            position: relative;
+            padding-bottom: 24px;
+        }
+
+        .path-item:last-child {
+            padding-bottom: 0;
+        }
+
+        .path-dot {
+            position: absolute;
+            left: -26px;
+            top: 4px;
+            width: 16px;
+            height: 16px;
+            background: white;
+            border: 3px solid var(--color-primary);
+            border-radius: 50%;
+        }
+
+        .path-dot.completed {
+            background: var(--color-primary);
+        }
+
+        .path-dot.completed::after {
+            content: '\f00c';
+            font-family: 'Font Awesome 6 Free';
+            font-weight: 900;
+            font-size: 8px;
+            color: white;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+
+        .path-content {
+            background: var(--bg-primary);
+            padding: 16px;
+            border-radius: var(--corner-soft);
+        }
+
+        .path-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 4px;
+        }
+
+        .path-desc {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        /* ============================================
+           通知中心 - 新增设计
+           ============================================ */
+        .notification-list {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .notification-item {
+            display: flex;
+            gap: 12px;
+            padding: 16px;
+            background: var(--bg-primary);
+            border-radius: var(--corner-soft);
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .notification-item:hover {
+            background: white;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .notification-item.unread {
+            background: rgba(196, 30, 58, 0.04);
+        }
+
+        .notification-icon {
+            width: 40px;
+            height: 40px;
+            background: var(--gradient-soft);
+            border-radius: var(--corner-subtle);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            color: var(--color-primary);
+            flex-shrink: 0;
+        }
+
+        .notification-content {
+            flex: 1;
+        }
+
+        .notification-text {
+            font-size: 13px;
+            color: var(--text-primary);
+            line-height: 1.5;
+            margin-bottom: 4px;
+        }
+
+        .notification-time {
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        /* ============================================
+           日历组件 - 新增设计
+           ============================================ */
+        .calendar-widget {
+            background: white;
+            border-radius: var(--corner-soft);
+            padding: 20px;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .calendar-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+
+        .calendar-month {
+            font-family: var(--font-display);
+            font-size: 16px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .calendar-nav {
+            display: flex;
+            gap: 8px;
+        }
+
+        .calendar-nav-btn {
+            width: 28px;
+            height: 28px;
+            background: var(--bg-primary);
+            border: none;
+            border-radius: var(--corner-subtle);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-muted);
+            transition: all 0.2s ease;
+        }
+
+        .calendar-nav-btn:hover {
+            background: var(--gradient-soft);
+            color: var(--color-primary);
+        }
+
+        .calendar-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 4px;
+        }
+
+        .calendar-day-header {
+            text-align: center;
+            font-size: 11px;
+            color: var(--text-muted);
+            padding: 8px 0;
+            font-weight: 500;
+        }
+
+        .calendar-day {
+            aspect-ratio: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            color: var(--text-primary);
+            border-radius: var(--corner-subtle);
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .calendar-day:hover {
+            background: var(--bg-primary);
+        }
+
+        .calendar-day.today {
+            background: var(--gradient-hero);
+            color: white;
+            font-weight: 600;
+        }
+
+        .calendar-day.has-event {
+            position: relative;
+        }
+
+        .calendar-day.has-event::after {
+            content: '';
+            position: absolute;
+            bottom: 4px;
+            width: 4px;
+            height: 4px;
+            background: var(--color-secondary);
+            border-radius: 50%;
+        }
+
+        .calendar-day.other-month {
+            color: var(--text-muted);
+            opacity: 0.5;
+        }
+
+        /* ============================================
+           搜索栏 - 新增设计
+           ============================================ */
+        .search-bar {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 24px;
+        }
+
+        .search-input-wrapper {
+            flex: 1;
+            position: relative;
+        }
+
+        .search-input {
+            width: 100%;
+            padding: 14px 20px 14px 48px;
+            background: white;
+            border: 2px solid transparent;
+            border-radius: var(--corner-round);
+            font-size: 14px;
+            color: var(--text-primary);
+            transition: all 0.3s ease;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .search-input:focus {
+            outline: none;
+            border-color: var(--color-secondary);
+            box-shadow: var(--shadow-md);
+        }
+
+        .search-input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .search-icon {
+            position: absolute;
+            left: 18px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+            font-size: 16px;
+        }
+
+        .filter-btn {
+            padding: 14px 24px;
+            background: white;
+            border: 2px solid transparent;
+            border-radius: var(--corner-round);
+            font-size: 14px;
+            color: var(--text-primary);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.3s ease;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .filter-btn:hover {
+            border-color: var(--color-secondary);
+            box-shadow: var(--shadow-md);
+        }
+
+        /* ============================================
+           标签组件 - 新增设计
+           ============================================ */
+        .tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 6px 12px;
+            background: var(--bg-primary);
+            border-radius: var(--corner-round);
+            font-size: 12px;
+            color: var(--text-secondary);
+            transition: all 0.2s ease;
+        }
+
+        .tag:hover {
+            background: var(--gradient-soft);
+            color: var(--color-primary);
+        }
+
+        .tag.active {
+            background: var(--gradient-hero);
+            color: white;
+        }
+
+        .tags-container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 20px;
+        }
+
+        /* ============================================
+           聊天区域 - 保留原设计并优化
+           ============================================ */
+        .chat-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background: var(--bg-primary);
+            position: relative;
+        }
+
+        /* 欢迎消息 - 建筑感与柔和结合 */
+        .welcome-message {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 60px;
+            text-align: center;
+            position: relative;
+        }
+
+        /* 装饰几何 - 柔和版 */
+        .welcome-decoration {
+            position: absolute;
+            top: 60px;
+            left: 80px;
+            width: 120px;
+            height: 120px;
+            border: 3px solid rgba(196, 30, 58, 0.1);
+            border-radius: 50% 0 50% 50%;
+            transform: rotate(-15deg);
+        }
+
+        .welcome-decoration-2 {
+            position: absolute;
+            bottom: 100px;
+            right: 100px;
+            width: 80px;
+            height: 80px;
+            background: linear-gradient(135deg, rgba(232, 93, 117, 0.1) 0%, rgba(212, 165, 116, 0.1) 100%);
+            border-radius: 0 50% 50% 50%;
+        }
+
+        .welcome-content {
+            position: relative;
+            z-index: 1;
+            max-width: 640px;
+        }
+
+        .welcome-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 20px;
+            background: white;
+            border-radius: var(--corner-round);
+            font-size: 12px;
+            color: var(--color-primary);
+            margin-bottom: 32px;
+            box-shadow: var(--shadow-sm);
+            font-weight: 500;
+        }
+
+        .welcome-badge::before {
+            content: '';
+            width: 8px;
+            height: 8px;
+            background: var(--gradient-hero);
+            border-radius: 50%;
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.6; transform: scale(0.8); }
+        }
+
+        .welcome-title {
+            font-family: var(--font-display);
+            font-size: 52px;
+            font-weight: 600;
+            margin-bottom: 20px;
+            color: var(--text-primary);
+            line-height: 1.1;
+            letter-spacing: -1px;
+        }
+
+        .welcome-title-accent {
+            background: var(--gradient-hero);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .welcome-subtitle {
+            font-size: 16px;
+            color: var(--text-secondary);
+            line-height: 1.8;
+            margin-bottom: 48px;
+        }
+
+        /* 特性展示 - 几何卡片 */
+        .welcome-features {
+            display: flex;
+            gap: 20px;
+        }
+
+        .feature-card {
+            flex: 1;
+            background: white;
+            padding: 28px 24px;
+            transition: all 0.4s ease;
+            box-shadow: var(--shadow-sm);
+            position: relative;
+        }
+
+        .feature-card:nth-child(1) {
+            border-radius: var(--corner-soft) var(--corner-soft) var(--corner-soft) 0;
+        }
+
+        .feature-card:nth-child(2) {
+            border-radius: var(--corner-soft);
+        }
+
+        .feature-card:nth-child(3) {
+            border-radius: var(--corner-soft) var(--corner-soft) 0 var(--corner-soft);
+        }
+
+        .feature-card:hover {
+            transform: translateY(-6px);
+            box-shadow: var(--shadow-lg);
+        }
+
+        .feature-number {
+            position: absolute;
+            top: 16px;
+            right: 20px;
+            font-family: var(--font-display);
+            font-size: 48px;
+            font-weight: 700;
+            color: rgba(196, 30, 58, 0.08);
+            line-height: 1;
+        }
+
+        .feature-icon {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            margin-bottom: 16px;
+            background: var(--gradient-hero);
+            color: white;
+        }
+
+        .feature-title {
+            font-family: var(--font-display);
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: var(--text-primary);
+        }
+
+        .feature-desc {
+            font-size: 13px;
+            color: var(--text-muted);
+            line-height: 1.6;
+        }
+
+        /* 消息区域 */
+        .messages-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 32px 48px;
+        }
+
+        .message {
+            margin-bottom: 28px;
+            max-width: 70%;
+            animation: fadeIn 0.4s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .message.user {
+            margin-left: auto;
+        }
+
+        .message-content {
+            padding: 20px 24px;
+            font-size: 15px;
+            line-height: 1.8;
+            position: relative;
+        }
+
+        .message.user .message-content {
+            background: var(--gradient-hero);
+            color: white;
+            border-radius: var(--corner-soft) 0 var(--corner-soft) var(--corner-soft);
+            box-shadow: var(--shadow-md);
+        }
+
+        .message.ai .message-content {
+            background: white;
+            color: var(--text-primary);
+            border-radius: 0 var(--corner-soft) var(--corner-soft) var(--corner-soft);
+            box-shadow: var(--shadow-sm);
+        }
+
+        /* 输入区域 - 悬浮胶囊 */
+        .input-area {
+            padding: 24px 48px 40px;
+        }
+
+        .input-container {
+            max-width: 800px;
+            margin: 0 auto;
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            background: white;
+            border-radius: var(--corner-round);
+            padding: 8px;
+            box-shadow: var(--shadow-md);
+            transition: all 0.3s ease;
+        }
+
+        .input-container:focus-within {
+            box-shadow: var(--shadow-lg);
+        }
+
+        .upload-btn {
+            width: 44px;
+            height: 44px;
+            background: var(--bg-tertiary);
+            border: none;
+            color: var(--text-muted);
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s ease;
+            flex-shrink: 0;
+        }
+
+        .upload-btn:hover {
+            background: var(--gradient-soft);
+            color: var(--color-primary);
+        }
+
+        .text-input {
+            flex: 1;
+            background: transparent;
+            border: none;
+            color: var(--text-primary);
+            font-size: 15px;
+            line-height: 1.6;
+            resize: none;
+            min-height: 44px;
+            max-height: 120px;
+            outline: none;
+            font-family: var(--font-body);
+        }
+
+        .text-input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .send-btn {
+            width: 44px;
+            height: 44px;
+            background: var(--gradient-hero);
+            border: none;
+            color: white;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s ease;
+            flex-shrink: 0;
+        }
+
+        .send-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 4px 15px rgba(196, 30, 58, 0.3);
+        }
+
+        /* ============================================
+           登录页面 - 建筑感与渐变
+           ============================================ */
+        .login-container {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--gradient-soft);
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* 大型装饰几何 */
+        .login-geo-1 {
+            position: absolute;
+            top: -100px;
+            right: -100px;
+            width: 400px;
+            height: 400px;
+            background: var(--gradient-hero);
+            border-radius: 50%;
+            opacity: 0.1;
+            filter: blur(40px);
+        }
+
+        .login-geo-2 {
+            position: absolute;
+            bottom: -150px;
+            left: -100px;
+            width: 500px;
+            height: 500px;
+            background: linear-gradient(135deg, var(--color-warm) 0%, var(--color-secondary) 100%);
+            border-radius: 50%;
+            opacity: 0.08;
+            filter: blur(60px);
+        }
+
+        .login-geo-3 {
+            position: absolute;
+            top: 50%;
+            left: 10%;
+            width: 60px;
+            height: 60px;
+            border: 3px solid rgba(196, 30, 58, 0.2);
+            border-radius: 50% 0 50% 50%;
+            transform: rotate(-45deg);
+        }
+
+        .login-card {
+            background: white;
+            padding: 56px;
+            width: 100%;
+            max-width: 420px;
+            position: relative;
+            z-index: 1;
+            box-shadow: var(--shadow-lg);
+            border-radius: var(--corner-sharp);
+        }
+
+        .login-card::before {
+            content: '';
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: -20px;
+            bottom: -20px;
+            background: var(--gradient-hero);
+            opacity: 0.1;
+            z-index: -1;
+            border-radius: var(--corner-sharp);
+        }
+
+        .login-logo {
+            text-align: center;
+            margin-bottom: 48px;
+        }
+
+        .login-logo-mark {
+            position: relative;
+            width: 64px;
+            height: 64px;
+            margin: 0 auto 24px;
+        }
+
+        .login-logo-arc {
+            position: absolute;
+            width: 48px;
+            height: 48px;
+            background: var(--gradient-hero);
+            border-radius: 50% 50% 0 50%;
+            transform: rotate(-45deg);
+            top: 8px;
+            left: 0;
+        }
+
+        .login-logo-line {
+            position: absolute;
+            width: 6px;
+            height: 44px;
+            background: var(--color-primary);
+            right: 8px;
+            top: 10px;
+            border-radius: 3px;
+        }
+
+        .login-logo h1 {
+            font-family: var(--font-display);
+            font-size: 32px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: var(--text-primary);
+        }
+
+        .login-logo p {
+            color: var(--text-muted);
+            font-size: 14px;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+        }
+
+        .form-group {
+            margin-bottom: 24px;
+        }
+
+        .form-label {
+            display: block;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-muted);
+            margin-bottom: 8px;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+
+        .form-input {
+            width: 100%;
+            padding: 16px 20px;
+            background: var(--bg-primary);
+            border: 2px solid transparent;
+            color: var(--text-primary);
+            font-size: 15px;
+            transition: all 0.3s ease;
+            font-family: var(--font-body);
+            border-radius: var(--corner-sharp);
+        }
+
+        .form-input:focus {
+            outline: none;
+            background: white;
+            border-color: var(--color-secondary);
+        }
+
+        .form-input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .login-btn {
+            width: 100%;
+            padding: 18px;
+            background: var(--gradient-hero);
+            border: none;
+            color: white;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            margin-top: 8px;
+            border-radius: var(--corner-sharp);
+            letter-spacing: 2px;
+            text-transform: uppercase;
+        }
+
+        .login-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-md);
+        }
+
+        .login-divider {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin: 32px 0;
+            color: var(--text-muted);
+            font-size: 12px;
+            letter-spacing: 2px;
+        }
+
+        .login-divider::before,
+        .login-divider::after {
+            content: '';
+            flex: 1;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, var(--bg-tertiary), transparent);
+        }
+
+        .oauth-btn {
+            width: 100%;
+            padding: 16px;
+            background: transparent;
+            border: 2px solid var(--bg-tertiary);
+            color: var(--text-secondary);
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            border-radius: var(--corner-sharp);
+        }
+
+        .oauth-btn:hover {
+            border-color: var(--color-primary);
+            color: var(--color-primary);
+            background: rgba(196, 30, 58, 0.02);
+        }
+
+        /* ============================================
+           设计面板
+           ============================================ */
+        .design-panel {
+            position: fixed;
+            top: 90px;
+            right: 24px;
+            background: white;
+            padding: 24px;
+            max-width: 280px;
+            z-index: 9999;
+            box-shadow: var(--shadow-lg);
+            border-radius: 0 var(--corner-soft) var(--corner-soft) var(--corner-soft);
+        }
+
+        .design-panel::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 4px;
+            height: 100%;
+            background: var(--gradient-hero);
+        }
+
+        .design-panel h3 {
+            font-family: var(--font-display);
+            font-size: 20px;
+            margin-bottom: 8px;
+            color: var(--text-primary);
+        }
+
+        .design-panel p {
+            font-size: 13px;
+            color: var(--text-muted);
+            line-height: 1.6;
+            margin-bottom: 20px;
+        }
+
+        .design-nav {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .design-nav a {
+            padding: 12px 16px;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 500;
+            transition: all 0.3s ease;
+            border-radius: var(--corner-subtle);
+        }
+
+        .design-nav a:hover, .design-nav a.active {
+            background: var(--gradient-hero);
+            color: white;
+        }
+
+        /* ============================================
+           视图切换
+           ============================================ */
+        .view-section {
+            display: none;
+        }
+
+        .view-section.active {
+            display: block;
+        }
+
+        /* ============================================
+           响应式设计
+           ============================================ */
+        @media (max-width: 1200px) {
+            .content-right {
+                display: none;
+            }
+            
+            .stats-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        @media (max-width: 768px) {
+            .sidebar {
+                transform: translateX(-100%);
+                transition: transform 0.3s ease;
+            }
+            
+            .sidebar.open {
+                transform: translateX(0);
+            }
+            
+            .content-area {
+                margin-left: 0;
+            }
+            
+            .stats-grid {
+                grid-template-columns: 1fr;
+            }
+            
+            .welcome-title {
+                font-size: 36px;
+            }
+            
+            .welcome-features {
+                flex-direction: column;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- 设计说明面板 -->
+    <div class="design-panel">
+        <h3>全新UI设计方案</h3>
+        <p>基于建筑优雅主题，优化布局结构，新增仪表板、日历、学习路径等组件。</p>
+        <div class="design-nav">
+            <a href="#" class="active" onclick="showView('dashboard-view', this)">培训仪表板</a>
+            <a href="#" onclick="showView('chat-view', this)">AI助手</a>
+            <a href="#" onclick="showView('login-view', this)">登录页</a>
+        </div>
+    </div>
+
+    <!-- 视图1: 培训仪表板 -->
+    <div id="dashboard-view" class="view-section active">
+        <!-- 导航栏 -->
+        <nav class="navbar">
+            <div class="navbar-logo">
+                <div class="logo-mark">
+                    <div class="logo-arc"></div>
+                    <div class="logo-line"></div>
+                </div>
+                <span class="logo-text">前滩31</span>
+            </div>
+            <div class="nav-functions">
+                <button class="nav-function active">
+                    <i class="fas fa-graduation-cap"></i>
+                    培训学习
+                </button>
+                <button class="nav-function">
+                    <i class="fas fa-chart-line"></i>
+                    学习进度
+                </button>
+                <button class="nav-function">
+                    <i class="fas fa-certificate"></i>
+                    证书管理
+                </button>
+            </div>
+            <div class="nav-user">
+                <div class="user-avatar"><i class="fas fa-user" style="font-size: 12px;"></i></div>
+            </div>
+        </nav>
+
+        <div class="main-container">
+            <!-- 侧边栏 -->
+            <aside class="sidebar">
+                <div class="sidebar-header">
+                    <button class="new-chat-btn">
+                        <i class="fas fa-plus"></i>
+                        <span>开始学习</span>
+                    </button>
+                </div>
+                <div class="history-section">
+                    <div class="history-header">
+                        <span class="history-title">学习记录</span>
+                        <span class="history-filter"><i class="fas fa-filter"></i> 筛选</span>
+                    </div>
+                    <div class="history-item active">
+                        <div class="history-item-title">营销文案基础课程</div>
+                        <div class="history-item-preview">完成第3章：社交媒体文案撰写技巧</div>
+                        <div class="history-item-time">今天 14:30</div>
+                    </div>
+                    <div class="history-item">
+                        <div class="history-item-title">客户沟通技巧培训</div>
+                        <div class="history-item-preview">学习有效倾听与反馈技巧</div>
+                        <div class="history-item-time">昨天 09:15</div>
+                    </div>
+                    <div class="history-item">
+                        <div class="history-item-title">品牌定位与传播</div>
+                        <div class="history-item-preview">品牌故事构建方法论</div>
+                        <div class="history-item-time">3天前</div>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- 内容区域 -->
+            <div class="content-area">
+                <!-- 仪表板头部 -->
+                <div class="dashboard-header">
+                    <h1 class="dashboard-title">学习仪表板</h1>
+                    <p class="dashboard-subtitle">欢迎回来，继续您的学习之旅</p>
+                </div>
+
+                <!-- 统计卡片 -->
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-label">已完成课程</div>
+                        <div class="stat-value">12</div>
+                        <div class="stat-change positive">
+                            <i class="fas fa-arrow-up"></i> +3 本月
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">学习时长</div>
+                        <div class="stat-value">48h</div>
+                        <div class="stat-change positive">
+                            <i class="fas fa-arrow-up"></i> +12h 本周
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">获得证书</div>
+                        <div class="stat-value">5</div>
+                        <div class="stat-change">
+                            <i class="fas fa-certificate"></i> 2 待领取
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">学习排名</div>
+                        <div class="stat-value">#8</div>
+                        <div class="stat-change positive">
+                            <i class="fas fa-arrow-up"></i> 上升2位
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 主内容区 -->
+                <div class="main-content">
+                    <!-- 左侧内容 -->
+                    <div class="content-left">
+                        <!-- 搜索栏 -->
+                        <div class="search-bar">
+                            <div class="search-input-wrapper">
+                                <i class="fas fa-search search-icon"></i>
+                                <input type="text" class="search-input" placeholder="搜索课程、章节或知识点...">
+                            </div>
+                            <button class="filter-btn">
+                                <i class="fas fa-sliders-h"></i>
+                                筛选
+                            </button>
+                        </div>
+
+                        <!-- 标签筛选 -->
+                        <div class="tags-container">
+                            <span class="tag active">全部课程</span>
+                            <span class="tag">营销文案</span>
+                            <span class="tag">客户沟通</span>
+                            <span class="tag">品牌策略</span>
+                            <span class="tag">数据分析</span>
+                            <span class="tag">社交媒体</span>
+                        </div>
+
+                        <!-- 进行中的培训 -->
+                        <div class="card">
+                            <div class="card-header">
+                                <h3 class="card-title">进行中的培训</h3>
+                                <span class="card-action">查看全部 <i class="fas fa-arrow-right"></i></span>
+                            </div>
+                            <div class="card-body">
+                                <div class="training-list">
+                                    <div class="training-item">
+                                        <div class="training-icon in-progress">
+                                            <i class="fas fa-pen-nib"></i>
+                                        </div>
+                                        <div class="training-info">
+                                            <div class="training-title">营销文案基础课程</div>
+                                            <div class="training-meta">
+                                                <span><i class="fas fa-clock"></i> 12课时</span>
+                                                <span><i class="fas fa-user"></i> 1,234人学习</span>
+                                            </div>
+                                        </div>
+                                        <div class="training-progress">
+                                            <div class="progress-bar">
+                                                <div class="progress-fill" style="width: 75%"></div>
+                                            </div>
+                                            <div class="progress-text">75% 已完成</div>
+                                        </div>
+                                        <span class="training-status in-progress">进行中</span>
+                                    </div>
+
+                                    <div class="training-item">
+                                        <div class="training-icon">
+                                            <i class="fas fa-comments"></i>
+                                        </div>
+                                        <div class="training-info">
+                                            <div class="training-title">客户沟通技巧培训</div>
+                                            <div class="training-meta">
+                                                <span><i class="fas fa-clock"></i> 8课时</span>
+                                                <span><i class="fas fa-user"></i> 892人学习</span>
+                                            </div>
+                                        </div>
+                                        <div class="training-progress">
+                                            <div class="progress-bar">
+                                                <div class="progress-fill" style="width: 30%"></div>
+                                            </div>
+                                            <div class="progress-text">30% 已完成</div>
+                                        </div>
+                                        <span class="training-status pending">未开始</span>
+                                    </div>
+
+                                    <div class="training-item">
+                                        <div class="training-icon completed">
+                                            <i class="fas fa-bullhorn"></i>
+                                        </div>
+                                        <div class="training-info">
+                                            <div class="training-title">品牌定位与传播策略</div>
+                                            <div class="training-meta">
+                                                <span><i class="fas fa-clock"></i> 16课时</span>
+                                                <span><i class="fas fa-user"></i> 567人学习</span>
+                                            </div>
+                                        </div>
+                                        <div class="training-progress">
+                                            <div class="progress-bar">
+                                                <div class="progress-fill" style="width: 100%"></div>
+                                            </div>
+                                            <div class="progress-text">100% 已完成</div>
+                                        </div>
+                                        <span class="training-status completed">已完成</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 学习路径 -->
+                        <div class="card">
+                            <div class="card-header">
+                                <h3 class="card-title">学习路径</h3>
+                                <span class="card-action">查看详情 <i class="fas fa-arrow-right"></i></span>
+                            </div>
+                            <div class="card-body">
+                                <div class="learning-path">
+                                    <div class="path-item">
+                                        <div class="path-dot completed"></div>
+                                        <div class="path-content">
+                                            <div class="path-title">基础入门</div>
+                                            <div class="path-desc">营销文案基础概念与原则</div>
+                                        </div>
+                                    </div>
+                                    <div class="path-item">
+                                        <div class="path-dot completed"></div>
+                                        <div class="path-content">
+                                            <div class="path-title">进阶技巧</div>
+                                            <div class="path-desc">标题撰写与情感共鸣</div>
+                                        </div>
+                                    </div>
+                                    <div class="path-item">
+                                        <div class="path-dot"></div>
+                                        <div class="path-content">
+                                            <div class="path-title">实战演练</div>
+                                            <div class="path-desc">案例分析与文案优化</div>
+                                        </div>
+                                    </div>
+                                    <div class="path-item">
+                                        <div class="path-dot"></div>
+                                        <div class="path-content">
+                                            <div class="path-title">专业认证</div>
+                                            <div class="path-desc">完成考核获取证书</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 右侧辅助区 -->
+                    <div class="content-right">
+                        <!-- 日历组件 -->
+                        <div class="calendar-widget">
+                            <div class="calendar-header">
+                                <span class="calendar-month">2026年3月</span>
+                                <div class="calendar-nav">
+                                    <button class="calendar-nav-btn"><i class="fas fa-chevron-left"></i></button>
+                                    <button class="calendar-nav-btn"><i class="fas fa-chevron-right"></i></button>
+                                </div>
+                            </div>
+                            <div class="calendar-grid">
+                                <div class="calendar-day-header">日</div>
+                                <div class="calendar-day-header">一</div>
+                                <div class="calendar-day-header">二</div>
+                                <div class="calendar-day-header">三</div>
+                                <div class="calendar-day-header">四</div>
+                                <div class="calendar-day-header">五</div>
+                                <div class="calendar-day-header">六</div>
+                                
+                                <div class="calendar-day other-month">23</div>
+                                <div class="calendar-day other-month">24</div>
+                                <div class="calendar-day other-month">25</div>
+                                <div class="calendar-day other-month">26</div>
+                                <div class="calendar-day other-month">27</div>
+                                <div class="calendar-day other-month">28</div>
+                                <div class="calendar-day">1</div>
+                                <div class="calendar-day">2</div>
+                                <div class="calendar-day has-event">3</div>
+                                <div class="calendar-day">4</div>
+                                <div class="calendar-day has-event">5</div>
+                                <div class="calendar-day">6</div>
+                                <div class="calendar-day">7</div>
+                                <div class="calendar-day">8</div>
+                                <div class="calendar-day">9</div>
+                                <div class="calendar-day">10</div>
+                                <div class="calendar-day">11</div>
+                                <div class="calendar-day has-event">12</div>
+                                <div class="calendar-day">13</div>
+                                <div class="calendar-day">14</div>
+                                <div class="calendar-day">15</div>
+                                <div class="calendar-day">16</div>
+                                <div class="calendar-day">17</div>
+                                <div class="calendar-day">18</div>
+                                <div class="calendar-day has-event">19</div>
+                                <div class="calendar-day">20</div>
+                                <div class="calendar-day today">20</div>
+                                <div class="calendar-day">21</div>
+                                <div class="calendar-day">22</div>
+                                <div class="calendar-day">23</div>
+                                <div class="calendar-day">24</div>
+                                <div class="calendar-day">25</div>
+                                <div class="calendar-day">26</div>
+                                <div class="calendar-day">27</div>
+                                <div class="calendar-day">28</div>
+                                <div class="calendar-day">29</div>
+                                <div class="calendar-day">30</div>
+                                <div class="calendar-day">31</div>
+                            </div>
+                        </div>
+
+                        <!-- 快速操作 -->
+                        <div class="card">
+                            <div class="card-header">
+                                <h3 class="card-title">快速操作</h3>
+                            </div>
+                            <div class="card-body">
+                                <div class="quick-actions">
+                                    <button class="quick-action-btn">
+                                        <div class="quick-action-icon">
+                                            <i class="fas fa-play"></i>
+                                        </div>
+                                        <span class="quick-action-label">继续学习</span>
+                                    </button>
+                                    <button class="quick-action-btn">
+                                        <div class="quick-action-icon">
+                                            <i class="fas fa-bookmark"></i>
+                                        </div>
+                                        <span class="quick-action-label">我的收藏</span>
+                                    </button>
+                                    <button class="quick-action-btn">
+                                        <div class="quick-action-icon">
+                                            <i class="fas fa-file-alt"></i>
+                                        </div>
+                                        <span class="quick-action-label">学习笔记</span>
+                                    </button>
+                                    <button class="quick-action-btn">
+                                        <div class="quick-action-icon">
+                                            <i class="fas fa-robot"></i>
+                                        </div>
+                                        <span class="quick-action-label">AI助手</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 通知中心 -->
+                        <div class="card">
+                            <div class="card-header">
+                                <h3 class="card-title">通知</h3>
+                                <span class="card-action">全部已读</span>
+                            </div>
+                            <div class="card-body">
+                                <div class="notification-list">
+                                    <div class="notification-item unread">
+                                        <div class="notification-icon">
+                                            <i class="fas fa-trophy"></i>
+                                        </div>
+                                        <div class="notification-content">
+                                            <div class="notification-text">恭喜！您已完成"营销文案基础课程"</div>
+                                            <div class="notification-time">10分钟前</div>
+                                        </div>
+                                    </div>
+                                    <div class="notification-item">
+                                        <div class="notification-icon">
+                                            <i class="fas fa-calendar"></i>
+                                        </div>
+                                        <div class="notification-content">
+                                            <div class="notification-text">新课程"社交媒体运营"即将上线</div>
+                                            <div class="notification-time">2小时前</div>
+                                        </div>
+                                    </div>
+                                    <div class="notification-item">
+                                        <div class="notification-icon">
+                                            <i class="fas fa-certificate"></i>
+                                        </div>
+                                        <div class="notification-content">
+                                            <div class="notification-text">您的证书已通过审核</div>
+                                            <div class="notification-time">昨天</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 视图2: AI助手 -->
+    <div id="chat-view" class="view-section">
+        <nav class="navbar">
+            <div class="navbar-logo">
+                <div class="logo-mark">
+                    <div class="logo-arc"></div>
+                    <div class="logo-line"></div>
+                </div>
+                <span class="logo-text">前滩31</span>
+            </div>
+            <div class="nav-functions">
+                <button class="nav-function">
+                    <i class="fas fa-graduation-cap"></i>
+                    培训学习
+                </button>
+                <button class="nav-function active">
+                    <i class="fas fa-robot"></i>
+                    AI学习助手
+                </button>
+                <button class="nav-function">
+                    <i class="fas fa-certificate"></i>
+                    证书管理
+                </button>
+            </div>
+            <div class="nav-user">
+                <div class="user-avatar"><i class="fas fa-user" style="font-size: 12px;"></i></div>
+            </div>
+        </nav>
+
+        <div class="main-container">
+            <aside class="sidebar">
+                <div class="sidebar-header">
+                    <button class="new-chat-btn">
+                        <i class="fas fa-plus"></i>
+                        <span>新对话</span>
+                    </button>
+                </div>
+                <div class="history-section">
+                    <div class="history-header">
+                        <span class="history-title">对话历史</span>
+                    </div>
+                    <div class="history-item active">
+                        <div class="history-item-title">营销文案优化建议</div>
+                        <div class="history-item-preview">帮我优化这段春节促销文案...</div>
+                        <div class="history-item-time">今天 14:30</div>
+                    </div>
+                    <div class="history-item">
+                        <div class="history-item-title">客户沟通场景模拟</div>
+                        <div class="history-item-preview">模拟一个难缠客户的沟通场景</div>
+                        <div class="history-item-time">昨天 09:15</div>
+                    </div>
+                    <div class="history-item">
+                        <div class="history-item-title">品牌故事创作</div>
+                        <div class="history-item-preview">为前滩31创作一个品牌故事</div>
+                        <div class="history-item-time">3天前</div>
+                    </div>
+                </div>
+            </aside>
+
+            <main class="chat-area">
+                <div class="messages-container">
+                    <!-- 欢迎消息 -->
+                    <div class="welcome-message">
+                        <div class="welcome-decoration"></div>
+                        <div class="welcome-decoration-2"></div>
+                        <div class="welcome-content">
+                            <div class="welcome-badge">
+                                <span>AI 学习助手</span>
+                            </div>
+                            <h1 class="welcome-title">
+                                智慧<span class="welcome-title-accent">培训</span>助手
+                            </h1>
+                            <p class="welcome-subtitle">
+                                融合前滩31的艺术气质，为您提供个性化的学习指导与内容创作支持
+                            </p>
+                            <div class="welcome-features">
+                                <div class="feature-card">
+                                    <div class="feature-number">01</div>
+                                    <div class="feature-icon">
+                                        <i class="fas fa-pen-nib"></i>
+                                    </div>
+                                    <div class="feature-title">文案优化</div>
+                                    <div class="feature-desc">智能分析并优化您的营销文案</div>
+                                </div>
+                                <div class="feature-card">
+                                    <div class="feature-number">02</div>
+                                    <div class="feature-icon">
+                                        <i class="fas fa-comments"></i>
+                                    </div>
+                                    <div class="feature-title">场景模拟</div>
+                                    <div class="feature-desc">模拟真实客户沟通场景</div>
+                                </div>
+                                <div class="feature-card">
+                                    <div class="feature-number">03</div>
+                                    <div class="feature-icon">
+                                        <i class="fas fa-lightbulb"></i>
+                                    </div>
+                                    <div class="feature-title">创意生成</div>
+                                    <div class="feature-desc">激发灵感，生成创意内容</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 示例对话 -->
+                    <div class="message user">
+                        <div class="message-content">
+                            帮我优化这段春节促销文案，让它更有艺术气息
+                        </div>
+                    </div>
+
+                    <div class="message ai">
+                        <div class="message-content">
+                            为您优化后的春节促销文案：<br><br>
+                            <strong>【原稿】</strong><br>
+                            春节大促销，全场5折起，快来抢购！<br><br>
+                            <strong>【优化版】</strong><br>
+                            新岁雅集，艺启新春。前滩31以艺术之名，邀您共赴一场新春美学盛宴。精选臻品，低至五折，让美好与新年同行。
+                        </div>
+                    </div>
+                </div>
+
+                <div class="input-area">
+                    <div class="input-container">
+                        <button class="upload-btn">
+                            <i class="fas fa-image"></i>
+                        </button>
+                        <textarea class="text-input" placeholder="请输入您的需求，或上传图片获取灵感..."></textarea>
+                        <button class="send-btn">
+                            <i class="fas fa-arrow-up"></i>
+                        </button>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <!-- 视图3: 登录页 -->
+    <div id="login-view" class="view-section">
+        <div class="login-container">
+            <div class="login-geo-1"></div>
+            <div class="login-geo-2"></div>
+            <div class="login-geo-3"></div>
+            <div class="login-card">
+                <div class="login-logo">
+                    <div class="login-logo-mark">
+                        <div class="login-logo-arc"></div>
+                        <div class="login-logo-line"></div>
+                    </div>
+                    <h1>前滩31</h1>
+                    <p>智慧培训系统</p>
+                </div>
+
+                <form>
+                    <div class="form-group">
+                        <label class="form-label">账号</label>
+                        <input type="text" class="form-input" placeholder="请输入您的账号">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">密码</label>
+                        <input type="password" class="form-input" placeholder="请输入您的密码">
+                    </div>
+                    <button type="button" class="login-btn">登录</button>
+                </form>
+
+                <div class="login-divider">或</div>
+
+                <button class="oauth-btn">
+                    <i class="fas fa-building"></i>
+                    使用OA系统登录
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 视图切换功能
+        function showView(viewId, element) {
+            // 隐藏所有视图
+            document.querySelectorAll('.view-section').forEach(el => {
+                el.classList.remove('active');
+            });
+            
+            // 显示目标视图
+            document.getElementById(viewId).classList.add('active');
+            
+            // 更新导航状态
+            document.querySelectorAll('.design-nav a').forEach(el => {
+                el.classList.remove('active');
+            });
+            
+            if (element) {
+                element.classList.add('active');
+            }
+        }
+
+        // 标签切换功能
+        document.querySelectorAll('.tag').forEach(tag => {
+            tag.addEventListener('click', function() {
+                document.querySelectorAll('.tag').forEach(t => t.classList.remove('active'));
+                this.classList.add('active');
+            });
+        });
+
+        // 培训项目点击效果
+        document.querySelectorAll('.training-item').forEach(item => {
+            item.addEventListener('click', function() {
+                // 可以在这里添加跳转逻辑
+                console.log('Training item clicked');
+            });
+        });
+
+        // 快速操作按钮点击效果
+        document.querySelectorAll('.quick-action-btn').forEach(btn => {
+            btn.addEventListener('click', function() {
+                // 可以在这里添加对应功能
+                console.log('Quick action clicked');
+            });
+        });
+
+        // 日历日期点击效果
+        document.querySelectorAll('.calendar-day:not(.other-month)').forEach(day => {
+            day.addEventListener('click', function() {
+                document.querySelectorAll('.calendar-day').forEach(d => d.classList.remove('selected'));
+                this.classList.add('selected');
+            });
+        });
+
+        // 搜索功能
+        const searchInput = document.querySelector('.search-input');
+        if (searchInput) {
+            searchInput.addEventListener('input', function(e) {
+                const query = e.target.value.toLowerCase();
+                const trainingItems = document.querySelectorAll('.training-item');
+                
+                trainingItems.forEach(item => {
+                    const title = item.querySelector('.training-title').textContent.toLowerCase();
+                    if (title.includes(query)) {
+                        item.style.display = 'flex';
+                    } else {
+                        item.style.display = 'none';
+                    }
+                });
+            });
+        }
+
+        // 输入框自动调整高度
+        const textInput = document.querySelector('.text-input');
+        if (textInput) {
+            textInput.addEventListener('input', function() {
+                this.style.height = 'auto';
+                this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+            });
+        }
+
+        // 发送按钮点击效果
+        const sendBtn = document.querySelector('.send-btn');
+        if (sendBtn) {
+            sendBtn.addEventListener('click', function() {
+                const input = document.querySelector('.text-input');
+                if (input && input.value.trim()) {
+                    console.log('Sending message:', input.value);
+                    input.value = '';
+                    input.style.height = 'auto';
+                }
+            });
+        }
+
+        // 上传按钮点击效果
+        const uploadBtn = document.querySelector('.upload-btn');
+        if (uploadBtn) {
+            uploadBtn.addEventListener('click', function() {
+                console.log('Upload button clicked');
+            });
+        }
+
+        // 通知项点击标记已读
+        document.querySelectorAll('.notification-item').forEach(item => {
+            item.addEventListener('click', function() {
+                this.classList.remove('unread');
+            });
+        });
+
+        // 页面加载完成后的初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('智慧培训系统UI已加载完成');
+        });
+    </script>
+</body>
+</html>

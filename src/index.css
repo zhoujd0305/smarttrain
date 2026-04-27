@@ -2,10 +2,67 @@
 @tailwind components;
 @tailwind utilities;
 
-/* 自定义滚动条样式 */
+/* ============================================
+   前滩31智能培训平台 - 全局样式
+   粉紫渐变主题
+   ============================================ */
+
+:root {
+  /* 字体 */
+  --font-display: 'Playfair Display', 'Noto Sans SC', serif;
+  --font-body: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  /* 渐变主色调 - 粉紫渐变前滩31品牌风格 */
+  --gradient-hero: linear-gradient(135deg, #c41e3a 0%, #e85d75 100%);
+  --gradient-soft: linear-gradient(180deg, #fdf2f2 0%, #f8e8e8 50%, #f5e0e0 100%);
+  --gradient-card: linear-gradient(145deg, #ffffff 0%, #fdf8f8 100%);
+
+  /* 主色 */
+  --color-primary: #c41e3a;
+  --color-primary-light: #e85d75;
+  --color-primary-soft: #d4a5a5;
+  --color-primary-pale: #e8d5d5;
+  --color-accent: #8b4513;
+  --color-warm: #d4a574;
+
+  /* 背景 */
+  --bg-primary: #fdf8f8;
+  --bg-secondary: #ffffff;
+  --bg-tertiary: #f5eded;
+  --bg-elevated: #ffffff;
+
+  /* 文字 */
+  --text-primary: #2d1810;
+  --text-secondary: #5c4033;
+  --text-muted: #8b6b6b;
+  --text-inverse: #ffffff;
+
+  /* 阴影 */
+  --shadow-sm: 0 2px 8px rgba(196, 30, 58, 0.06);
+  --shadow-md: 0 8px 24px rgba(196, 30, 58, 0.1);
+  --shadow-lg: 0 16px 48px rgba(196, 30, 58, 0.12);
+  --shadow-xl: 0 24px 64px rgba(196, 30, 58, 0.15);
+
+  /* 圆角 */
+  --corner-sharp: 0px;
+  --corner-subtle: 4px;
+  --corner-soft: 12px;
+  --corner-round: 24px;
+}
+
+/* 全局背景 */
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans SC', sans-serif;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+/* ============================================
+   自定义滚动条样式
+   ============================================ */
 .custom-scrollbar {
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-color: rgba(196, 30, 58, 0.2) transparent;
 }
 
 .custom-scrollbar::-webkit-scrollbar {
@@ -17,11 +74,17 @@
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background-color: #cbd5e1;
+  background-color: rgba(196, 30, 58, 0.2);
   border-radius: 3px;
 }
 
-/* 动画效果 */
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(196, 30, 58, 0.3);
+}
+
+/* ============================================
+   动画效果
+   ============================================ */
 @keyframes fade-in-up {
   from {
     opacity: 0;
@@ -61,4 +124,311 @@
 
 .animation-pulse-slow {
   animation: pulse-slow 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-slide-down {
+  animation: slide-down 0.3s ease;
+}
+
+@keyframes slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-slide-up {
+  animation: slide-up 0.3s ease;
+}
+
+@keyframes scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-scale-in {
+  animation: scale-in 0.3s ease-out;
+}
+
+/* 数据展示页面专用动画 */
+@keyframes count-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes float {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+@keyframes pulse-glow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(196, 30, 58, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 20px 10px rgba(196, 30, 58, 0);
+  }
+}
+
+@keyframes gradient-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* ============================================
+   通用组件样式
+   ============================================ */
+
+/* 卡片基础样式 */
+.card {
+  background: var(--bg-secondary);
+  border-radius: var(--corner-soft);
+  box-shadow: var(--shadow-sm);
+  transition: all 0.3s ease;
+}
+
+.card:hover {
+  box-shadow: var(--shadow-md);
+}
+
+/* 按钮基础样式 */
+.btn-primary {
+  background: var(--gradient-hero);
+  color: white;
+  border: none;
+  border-radius: var(--corner-round);
+  padding: 12px 24px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.btn-primary:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.btn-secondary {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 2px solid transparent;
+  border-radius: var(--corner-round);
+  padding: 12px 24px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.btn-secondary:hover {
+  border-color: var(--color-primary-light);
+  background: white;
+}
+
+/* 输入框基础样式 */
+.input-field {
+  background: var(--bg-primary);
+  border: 2px solid transparent;
+  border-radius: var(--corner-round);
+  padding: 12px 16px;
+  font-size: 14px;
+  color: var(--text-primary);
+  transition: all 0.3s ease;
+}
+
+.input-field:focus {
+  outline: none;
+  border-color: var(--color-primary-light);
+  background: white;
+}
+
+.input-field::placeholder {
+  color: var(--text-muted);
+}
+
+/* 标签样式 */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  background: var(--bg-primary);
+  border-radius: var(--corner-round);
+  font-size: 12px;
+  color: var(--text-secondary);
+  transition: all 0.2s ease;
+}
+
+.tag:hover {
+  background: var(--gradient-soft);
+  color: var(--color-primary);
+}
+
+.tag.active {
+  background: var(--gradient-hero);
+  color: white;
+}
+
+/* 概览卡片样式 */
+.overview-card {
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.overview-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-lg);
+}
+
+/* 图表容器样式 */
+.chart-container {
+  transition: all 0.3s ease;
+}
+
+.chart-container:hover {
+  box-shadow: var(--shadow-md);
+}
+
+/* 排行榜样式 */
+.leaderboard-container {
+  transition: all 0.3s ease;
+}
+
+.leaderboard-container:hover {
+  box-shadow: var(--shadow-md);
+}
+
+/* shimmer 加载效果 */
+.shimmer {
+  background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
+
+/* 数字增长动画类 */
+.animate-count-up {
+  animation: count-up 0.5s ease-out;
+}
+
+/* 悬浮动画 */
+.animate-float {
+  animation: float 3s ease-in-out infinite;
+}
+
+/* 脉冲光效 */
+.animate-pulse-glow {
+  animation: pulse-glow 2s ease-in-out infinite;
+}
+
+/* 渐变流动 */
+.animate-gradient {
+  background-size: 200% 200%;
+  animation: gradient-flow 3s ease infinite;
+}
+
+/* 滑入动画 */
+.animate-slide-in {
+  animation: slide-in-right 0.4s ease-out;
+}
+
+/* 缩放入场 */
+.animate-scale-in {
+  animation: scale-in 0.3s ease-out;
+}
+
+/* ============================================
+   状态颜色
+   ============================================ */
+.status-completed {
+  background: rgba(34, 197, 94, 0.1);
+  color: #16a34a;
+}
+
+.status-in-progress {
+  background: rgba(245, 158, 11, 0.1);
+  color: #d97706;
+}
+
+.status-pending {
+  background: rgba(196, 30, 58, 0.08);
+  color: var(--color-primary);
+}
+
+/* ============================================
+   响应式字体大小
+   ============================================ */
+@media (max-width: 600px) {
+  .responsive-title {
+    font-size: 1.5rem;
+  }
+  
+  .responsive-value {
+    font-size: 1.75rem;
+  }
+}
+
+/* ============================================
+   深色模式支持
+   ============================================ */
+@media (prefers-color-scheme: dark) {
+  .dark-mode-card {
+    background: #1f2937;
+    color: #f9fafb;
+  }
 }

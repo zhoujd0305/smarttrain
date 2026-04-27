@@ -1,0 +1,2266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>课程学习 - 全新UI预览</title>
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600;700&family=Noto+Sans+SC:wght@300;400;500;600;700&family=Crimson+Text:wght@400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        /* ============================================
+           课程学习页面 - 基于新UI方案
+           ============================================ */
+        :root {
+            /* 渐变主色调 */
+            --gradient-hero: linear-gradient(135deg, #c41e3a 0%, #e85d75 30%, #d4a5a5 70%, #e8d5d5 100%);
+            --gradient-soft: linear-gradient(180deg, #fdf2f2 0%, #f8e8e8 50%, #f5e0e0 100%);
+            --gradient-card: linear-gradient(145deg, #ffffff 0%, #fdf8f8 100%);
+
+            /* 主色 */
+            --color-primary: #c41e3a;
+            --color-secondary: #e85d75;
+            --color-accent: #8b4513;
+            --color-warm: #d4a574;
+
+            /* 背景 */
+            --bg-primary: #fdf8f8;
+            --bg-secondary: #ffffff;
+            --bg-tertiary: #f5eded;
+            --bg-elevated: #ffffff;
+
+            /* 文字 */
+            --text-primary: #2d1810;
+            --text-secondary: #5c4033;
+            --text-muted: #8b6b6b;
+            --text-inverse: #ffffff;
+
+            /* 阴影 */
+            --shadow-sm: 0 2px 8px rgba(196, 30, 58, 0.06);
+            --shadow-md: 0 8px 24px rgba(196, 30, 58, 0.1);
+            --shadow-lg: 0 16px 48px rgba(196, 30, 58, 0.12);
+            --shadow-xl: 0 24px 64px rgba(196, 30, 58, 0.15);
+
+            /* 字体 */
+            --font-display: 'Playfair Display', 'Noto Sans SC', serif;
+            --font-body: 'Noto Sans SC', -apple-system, sans-serif;
+            --font-accent: 'Crimson Text', serif;
+
+            /* 圆角 */
+            --corner-sharp: 0px;
+            --corner-subtle: 4px;
+            --corner-soft: 12px;
+            --corner-round: 24px;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: var(--font-body);
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+        }
+
+        /* ============================================
+           导航栏
+           ============================================ */
+        .navbar {
+            background: rgba(255, 255, 255, 0.92);
+            backdrop-filter: blur(20px);
+            height: 76px;
+            display: flex;
+            align-items: center;
+            padding: 0 48px;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 1000;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .navbar-logo {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-right: 60px;
+        }
+
+        .logo-mark {
+            position: relative;
+            width: 48px;
+            height: 48px;
+        }
+
+        .logo-arc {
+            position: absolute;
+            width: 36px;
+            height: 36px;
+            background: var(--gradient-hero);
+            border-radius: 50% 50% 0 50%;
+            transform: rotate(-45deg);
+            top: 6px;
+            left: 0;
+        }
+
+        .logo-line {
+            position: absolute;
+            width: 5px;
+            height: 32px;
+            background: var(--color-primary);
+            right: 6px;
+            top: 8px;
+            border-radius: 2px;
+        }
+
+        .logo-text {
+            font-family: var(--font-display);
+            font-size: 24px;
+            font-weight: 600;
+            color: var(--text-primary);
+            letter-spacing: 1px;
+        }
+
+        .nav-functions {
+            display: flex;
+            gap: 8px;
+            flex: 1;
+        }
+
+        .nav-function {
+            padding: 12px 24px;
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: all 0.3s ease;
+            border-radius: var(--corner-sharp);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .nav-function::before {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 3px;
+            background: var(--gradient-hero);
+            transform: scaleX(0);
+            transition: transform 0.3s ease;
+        }
+
+        .nav-function:hover {
+            color: var(--color-primary);
+            background: rgba(196, 30, 58, 0.04);
+        }
+
+        .nav-function.active {
+            color: var(--color-primary);
+            background: linear-gradient(180deg, transparent 0%, rgba(196, 30, 58, 0.06) 100%);
+        }
+
+        .nav-function.active::before {
+            transform: scaleX(1);
+        }
+
+        .nav-user {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 16px;
+            background: var(--bg-tertiary);
+            border-radius: var(--corner-round);
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .nav-user:hover {
+            background: var(--gradient-soft);
+        }
+
+        .user-avatar {
+            width: 32px;
+            height: 32px;
+            background: var(--gradient-hero);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            color: white;
+        }
+
+        /* ============================================
+           主容器
+           ============================================ */
+        .main-container {
+            padding-top: 76px;
+            min-height: 100vh;
+        }
+
+        .content-wrapper {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 32px 48px;
+        }
+
+        /* ============================================
+           页面头部
+           ============================================ */
+        .page-header {
+            margin-bottom: 32px;
+        }
+
+        .page-title {
+            font-family: var(--font-display);
+            font-size: 32px;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 8px;
+        }
+
+        .page-subtitle {
+            font-size: 14px;
+            color: var(--text-muted);
+        }
+
+        /* ============================================
+           筛选工具栏
+           ============================================ */
+        .filter-toolbar {
+            background: white;
+            padding: 20px 24px;
+            border-radius: var(--corner-soft);
+            box-shadow: var(--shadow-sm);
+            margin-bottom: 24px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .filter-left {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            align-items: center;
+        }
+
+        .search-box {
+            position: relative;
+        }
+
+        .search-input {
+            padding: 12px 16px 12px 44px;
+            background: var(--bg-primary);
+            border: 2px solid transparent;
+            border-radius: var(--corner-round);
+            font-size: 14px;
+            color: var(--text-primary);
+            width: 280px;
+            transition: all 0.3s ease;
+        }
+
+        .search-input:focus {
+            outline: none;
+            border-color: var(--color-secondary);
+            background: white;
+        }
+
+        .search-input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .search-icon {
+            position: absolute;
+            left: 16px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+        }
+
+        .filter-select {
+            padding: 12px 40px 12px 16px;
+            background: var(--bg-primary);
+            border: 2px solid transparent;
+            border-radius: var(--corner-round);
+            font-size: 14px;
+            color: var(--text-primary);
+            cursor: pointer;
+            appearance: none;
+            transition: all 0.3s ease;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%238b6b6b' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 16px center;
+        }
+
+        .filter-select:focus {
+            outline: none;
+            border-color: var(--color-secondary);
+            background: white;
+        }
+
+        .tag-filter-btn {
+            padding: 12px 20px;
+            background: var(--bg-primary);
+            border: 2px solid transparent;
+            border-radius: var(--corner-round);
+            font-size: 14px;
+            color: var(--text-primary);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.3s ease;
+        }
+
+        .tag-filter-btn:hover, .tag-filter-btn.active {
+            border-color: var(--color-secondary);
+            background: white;
+        }
+
+        .tag-filter-btn .badge {
+            background: var(--color-primary);
+            color: white;
+            font-size: 11px;
+            padding: 2px 6px;
+            border-radius: 10px;
+        }
+
+        /* ============================================
+           标签筛选面板
+           ============================================ */
+        .tag-filter-panel {
+            background: white;
+            padding: 20px 24px;
+            border-radius: var(--corner-soft);
+            box-shadow: var(--shadow-md);
+            margin-bottom: 24px;
+            display: none;
+        }
+
+        .tag-filter-panel.show {
+            display: block;
+            animation: slideDown 0.3s ease;
+        }
+
+        @keyframes slideDown {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .tag-filter-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+
+        .tag-filter-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .tag-filter-clear {
+            font-size: 13px;
+            color: var(--color-secondary);
+            cursor: pointer;
+        }
+
+        .tag-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .tag-item {
+            padding: 8px 16px;
+            background: var(--bg-primary);
+            border-radius: var(--corner-round);
+            font-size: 13px;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .tag-item:hover {
+            background: var(--gradient-soft);
+            color: var(--color-primary);
+        }
+
+        .tag-item.active {
+            background: var(--gradient-hero);
+            color: white;
+        }
+
+        .tag-item .color-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+
+        /* ============================================
+           课程网格
+           ============================================ */
+        .course-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+            gap: 24px;
+            margin-bottom: 32px;
+        }
+
+        .course-card {
+            background: white;
+            border-radius: var(--corner-soft);
+            overflow: hidden;
+            box-shadow: var(--shadow-sm);
+            transition: all 0.3s ease;
+            cursor: pointer;
+            position: relative;
+        }
+
+        .course-card:hover {
+            transform: translateY(-4px);
+            box-shadow: var(--shadow-lg);
+        }
+
+        .course-thumbnail {
+            position: relative;
+            aspect-ratio: 16/9;
+            overflow: hidden;
+            background: linear-gradient(135deg, #f5f5f5 0%, #e8e8e8 100%);
+        }
+
+        .course-thumbnail img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: transform 0.5s ease;
+        }
+
+        .course-card:hover .course-thumbnail img {
+            transform: scale(1.05);
+        }
+
+        .course-thumbnail::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(to top, rgba(0,0,0,0.4) 0%, transparent 50%);
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .course-card:hover .course-thumbnail::after {
+            opacity: 1;
+        }
+
+        .course-type-icon {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            width: 36px;
+            height: 36px;
+            background: rgba(255,255,255,0.95);
+            border-radius: var(--corner-subtle);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            color: var(--color-primary);
+            z-index: 2;
+        }
+
+        .course-pinned {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            background: var(--gradient-hero);
+            color: white;
+            font-size: 11px;
+            padding: 4px 10px;
+            border-radius: var(--corner-round);
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            z-index: 2;
+        }
+
+        .course-play-btn {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0.8);
+            width: 56px;
+            height: 56px;
+            background: rgba(255,255,255,0.95);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            color: var(--color-primary);
+            opacity: 0;
+            transition: all 0.3s ease;
+            z-index: 3;
+        }
+
+        .course-card:hover .course-play-btn {
+            opacity: 1;
+            transform: translate(-50%, -50%) scale(1);
+        }
+
+        .course-duration {
+            position: absolute;
+            bottom: 12px;
+            right: 12px;
+            background: rgba(0,0,0,0.7);
+            color: white;
+            font-size: 12px;
+            padding: 4px 10px;
+            border-radius: var(--corner-round);
+            z-index: 2;
+        }
+
+        .course-content {
+            padding: 20px;
+        }
+
+        .course-title {
+            font-size: 16px;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 12px;
+            line-height: 1.4;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        .course-tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 12px;
+        }
+
+        .course-tag {
+            padding: 4px 10px;
+            border-radius: var(--corner-round);
+            font-size: 11px;
+            color: white;
+        }
+
+        .course-meta {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 12px;
+            font-size: 13px;
+            color: var(--text-muted);
+        }
+
+        .course-meta span {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .course-status-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-top: 12px;
+            border-top: 1px solid var(--bg-tertiary);
+        }
+
+        .course-status {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            font-weight: 500;
+            padding: 6px 12px;
+            border-radius: var(--corner-round);
+        }
+
+        .course-status.completed {
+            background: rgba(34, 197, 94, 0.1);
+            color: #16a34a;
+        }
+
+        .course-status.pending {
+            background: rgba(196, 30, 58, 0.08);
+            color: var(--color-primary);
+        }
+
+        .course-status.in-progress {
+            background: rgba(245, 158, 11, 0.1);
+            color: #d97706;
+        }
+
+        .course-progress {
+            width: 80px;
+        }
+
+        .progress-bar {
+            height: 4px;
+            background: var(--bg-tertiary);
+            border-radius: 2px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: var(--gradient-hero);
+            border-radius: 2px;
+            transition: width 0.5s ease;
+        }
+
+        .course-badges {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 12px;
+        }
+
+        .course-badge {
+            font-size: 11px;
+            padding: 4px 10px;
+            border-radius: var(--corner-round);
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .course-badge.downloadable {
+            background: rgba(34, 197, 94, 0.1);
+            color: #16a34a;
+        }
+
+        .course-badge.exam {
+            background: rgba(99, 102, 241, 0.1);
+            color: #6366f1;
+        }
+
+        .course-badge.expiry {
+            background: rgba(245, 158, 11, 0.1);
+            color: #d97706;
+        }
+
+        /* ============================================
+           分页
+           ============================================ */
+        .pagination {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: white;
+            padding: 20px 24px;
+            border-radius: var(--corner-soft);
+            box-shadow: var(--shadow-sm);
+        }
+
+        .pagination-info {
+            font-size: 14px;
+            color: var(--text-muted);
+        }
+
+        .pagination-info span {
+            color: var(--color-primary);
+            font-weight: 600;
+        }
+
+        .pagination-controls {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .pagination-btn {
+            width: 40px;
+            height: 40px;
+            background: transparent;
+            border: none;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .pagination-btn:hover:not(:disabled) {
+            background: var(--bg-primary);
+            color: var(--color-primary);
+        }
+
+        .pagination-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        .pagination-btn.active {
+            background: var(--gradient-hero);
+            color: white;
+        }
+
+        /* ============================================
+           空状态
+           ============================================ */
+        .empty-state {
+            background: white;
+            padding: 80px 40px;
+            border-radius: var(--corner-soft);
+            box-shadow: var(--shadow-sm);
+            text-align: center;
+        }
+
+        .empty-icon {
+            width: 80px;
+            height: 80px;
+            background: var(--gradient-soft);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 32px;
+            color: var(--color-primary);
+            margin: 0 auto 24px;
+        }
+
+        .empty-title {
+            font-size: 18px;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 8px;
+        }
+
+        .empty-desc {
+            font-size: 14px;
+            color: var(--text-muted);
+            margin-bottom: 24px;
+        }
+
+        .empty-action {
+            padding: 12px 24px;
+            background: var(--gradient-hero);
+            color: white;
+            border: none;
+            border-radius: var(--corner-round);
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .empty-action:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-md);
+        }
+
+        /* ============================================
+           课程详情页
+           ============================================ */
+        .course-detail {
+            display: none;
+        }
+
+        .course-detail.show {
+            display: block;
+            animation: fadeIn 0.4s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .detail-header {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        .back-btn {
+            width: 44px;
+            height: 44px;
+            background: white;
+            border: none;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .back-btn:hover {
+            background: var(--gradient-soft);
+            color: var(--color-primary);
+        }
+
+        .detail-title-section {
+            flex: 1;
+        }
+
+        .detail-title {
+            font-family: var(--font-display);
+            font-size: 24px;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .detail-meta {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            font-size: 13px;
+            color: var(--text-muted);
+        }
+
+        .detail-meta span {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .detail-actions {
+            display: flex;
+            gap: 12px;
+        }
+
+        .action-btn {
+            padding: 12px 24px;
+            background: white;
+            border: 2px solid var(--bg-tertiary);
+            border-radius: var(--corner-round);
+            font-size: 14px;
+            color: var(--text-primary);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.3s ease;
+        }
+
+        .action-btn:hover {
+            border-color: var(--color-secondary);
+            color: var(--color-primary);
+        }
+
+        .action-btn.primary {
+            background: var(--gradient-hero);
+            border-color: transparent;
+            color: white;
+        }
+
+        .action-btn.primary:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-md);
+        }
+
+        /* 视频播放器区域 */
+        .video-section {
+            background: white;
+            border-radius: var(--corner-soft);
+            overflow: hidden;
+            box-shadow: var(--shadow-md);
+            margin-bottom: 24px;
+        }
+
+        .video-player {
+            aspect-ratio: 16/9;
+            background: #000;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .video-placeholder {
+            text-align: center;
+            color: rgba(255,255,255,0.6);
+        }
+
+        .video-placeholder i {
+            font-size: 64px;
+            margin-bottom: 16px;
+        }
+
+        .video-placeholder p {
+            font-size: 16px;
+        }
+
+        .video-controls {
+            padding: 16px 24px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .video-progress {
+            flex: 1;
+            height: 6px;
+            background: var(--bg-tertiary);
+            border-radius: 3px;
+            overflow: hidden;
+            cursor: pointer;
+        }
+
+        .video-progress-bar {
+            height: 100%;
+            width: 35%;
+            background: var(--gradient-hero);
+            border-radius: 3px;
+            position: relative;
+        }
+
+        .video-progress-bar::after {
+            content: '';
+            position: absolute;
+            right: -6px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 12px;
+            height: 12px;
+            background: white;
+            border: 2px solid var(--color-primary);
+            border-radius: 50%;
+        }
+
+        .video-time {
+            font-size: 13px;
+            color: var(--text-muted);
+            font-family: monospace;
+        }
+
+        /* 资源选择器 */
+        .resource-selector {
+            background: white;
+            padding: 20px 24px;
+            border-radius: var(--corner-soft);
+            box-shadow: var(--shadow-sm);
+            margin-bottom: 24px;
+        }
+
+        .resource-selector-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 12px;
+        }
+
+        .resource-list {
+            display: flex;
+            gap: 12px;
+            overflow-x: auto;
+            padding-bottom: 4px;
+        }
+
+        .resource-item {
+            padding: 12px 20px;
+            background: var(--bg-primary);
+            border: 2px solid transparent;
+            border-radius: var(--corner-soft);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: all 0.3s ease;
+            white-space: nowrap;
+        }
+
+        .resource-item:hover {
+            border-color: var(--color-secondary);
+            background: white;
+        }
+
+        .resource-item.active {
+            background: var(--gradient-hero);
+            border-color: transparent;
+            color: white;
+        }
+
+        .resource-item i {
+            font-size: 16px;
+        }
+
+        .resource-item.active i {
+            color: white;
+        }
+
+        .resource-item:not(.active) i {
+            color: var(--color-primary);
+        }
+
+        .resource-size {
+            font-size: 12px;
+            opacity: 0.7;
+        }
+
+        /* 课程信息卡片 */
+        .info-card {
+            background: white;
+            padding: 24px;
+            border-radius: var(--corner-soft);
+            box-shadow: var(--shadow-sm);
+            margin-bottom: 24px;
+        }
+
+        .info-card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 16px;
+        }
+
+        .info-card-title {
+            font-size: 18px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .info-badges {
+            display: flex;
+            gap: 8px;
+        }
+
+        .info-badge {
+            padding: 6px 12px;
+            border-radius: var(--corner-round);
+            font-size: 12px;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .info-badge.success {
+            background: rgba(34, 197, 94, 0.1);
+            color: #16a34a;
+        }
+
+        .info-badge.warning {
+            background: rgba(245, 158, 11, 0.1);
+            color: #d97706;
+        }
+
+        .info-badge.danger {
+            background: rgba(239, 68, 68, 0.1);
+            color: #ef4444;
+        }
+
+        .info-description {
+            font-size: 14px;
+            color: var(--text-secondary);
+            line-height: 1.8;
+            margin-bottom: 20px;
+        }
+
+        .info-actions {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .learning-timer {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 20px;
+            background: var(--gradient-hero);
+            color: white;
+            border-radius: var(--corner-round);
+        }
+
+        .learning-timer i {
+            font-size: 18px;
+        }
+
+        .learning-timer span {
+            font-family: monospace;
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        /* 评论区 */
+        .comments-section {
+            background: white;
+            border-radius: var(--corner-soft);
+            box-shadow: var(--shadow-sm);
+            overflow: hidden;
+        }
+
+        .comments-header {
+            padding: 20px 24px;
+            border-bottom: 1px solid var(--bg-tertiary);
+        }
+
+        .comments-title {
+            font-size: 18px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .comments-count {
+            font-size: 14px;
+            color: var(--text-muted);
+            font-weight: normal;
+            margin-left: 8px;
+        }
+
+        .comment-input-area {
+            padding: 20px 24px;
+            background: var(--bg-primary);
+            border-bottom: 1px solid var(--bg-tertiary);
+        }
+
+        .comment-form {
+            display: flex;
+            gap: 16px;
+        }
+
+        .comment-avatar {
+            width: 40px;
+            height: 40px;
+            background: var(--gradient-hero);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 14px;
+            font-weight: 600;
+            flex-shrink: 0;
+        }
+
+        .comment-input-wrapper {
+            flex: 1;
+        }
+
+        .comment-input {
+            width: 100%;
+            padding: 12px 16px;
+            background: white;
+            border: 2px solid transparent;
+            border-radius: var(--corner-soft);
+            font-size: 14px;
+            color: var(--text-primary);
+            resize: vertical;
+            min-height: 80px;
+            transition: all 0.3s ease;
+        }
+
+        .comment-input:focus {
+            outline: none;
+            border-color: var(--color-secondary);
+        }
+
+        .comment-input-footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 8px;
+        }
+
+        .comment-hint {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .comment-submit {
+            padding: 10px 24px;
+            background: var(--gradient-hero);
+            color: white;
+            border: none;
+            border-radius: var(--corner-round);
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .comment-submit:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-md);
+        }
+
+        .comments-list {
+            padding: 20px 24px;
+            max-height: 500px;
+            overflow-y: auto;
+        }
+
+        .comment-item {
+            display: flex;
+            gap: 16px;
+            padding: 16px 0;
+            border-bottom: 1px solid var(--bg-tertiary);
+        }
+
+        .comment-item:last-child {
+            border-bottom: none;
+        }
+
+        .comment-content {
+            flex: 1;
+        }
+
+        .comment-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 8px;
+        }
+
+        .comment-author {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .comment-dept {
+            font-size: 12px;
+            color: var(--text-muted);
+            background: var(--bg-primary);
+            padding: 2px 8px;
+            border-radius: var(--corner-round);
+        }
+
+        .comment-time {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .comment-text {
+            font-size: 14px;
+            color: var(--text-secondary);
+            line-height: 1.6;
+        }
+
+        .comment-actions {
+            display: flex;
+            gap: 16px;
+            margin-top: 12px;
+        }
+
+        .comment-action {
+            font-size: 13px;
+            color: var(--text-muted);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            transition: all 0.2s ease;
+        }
+
+        .comment-action:hover {
+            color: var(--color-primary);
+        }
+
+        /* ============================================
+           模态框
+           ============================================ */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.5);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 2000;
+            backdrop-filter: blur(4px);
+        }
+
+        .modal-overlay.show {
+            display: flex;
+            animation: fadeIn 0.3s ease;
+        }
+
+        .modal {
+            background: white;
+            padding: 32px;
+            border-radius: var(--corner-soft);
+            max-width: 480px;
+            width: 90%;
+            box-shadow: var(--shadow-xl);
+            animation: slideUp 0.3s ease;
+        }
+
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .modal-header {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+
+        .modal-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+        }
+
+        .modal-icon.warning {
+            background: rgba(245, 158, 11, 0.1);
+            color: #d97706;
+        }
+
+        .modal-icon.info {
+            background: rgba(59, 130, 246, 0.1);
+            color: #3b82f6;
+        }
+
+        .modal-icon.success {
+            background: rgba(34, 197, 94, 0.1);
+            color: #16a34a;
+        }
+
+        .modal-title {
+            font-size: 20px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .modal-content {
+            font-size: 14px;
+            color: var(--text-secondary);
+            line-height: 1.6;
+            margin-bottom: 24px;
+        }
+
+        .modal-highlight {
+            background: rgba(59, 130, 246, 0.1);
+            padding: 16px;
+            border-radius: var(--corner-soft);
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .modal-highlight span {
+            color: var(--color-primary);
+            font-weight: 600;
+            font-size: 18px;
+        }
+
+        .modal-actions {
+            display: flex;
+            gap: 12px;
+            justify-content: flex-end;
+        }
+
+        .modal-btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: var(--corner-round);
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .modal-btn.secondary {
+            background: var(--bg-primary);
+            color: var(--text-secondary);
+        }
+
+        .modal-btn.secondary:hover {
+            background: var(--bg-tertiary);
+        }
+
+        .modal-btn.primary {
+            background: var(--gradient-hero);
+            color: white;
+        }
+
+        .modal-btn.primary:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-md);
+        }
+
+        /* ============================================
+           视图切换
+           ============================================ */
+        .course-list-view {
+            display: block;
+        }
+
+        .course-list-view.hide {
+            display: none;
+        }
+
+        /* ============================================
+           响应式
+           ============================================ */
+        @media (max-width: 1024px) {
+            .course-grid {
+                grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            }
+        }
+
+        @media (max-width: 768px) {
+            .navbar {
+                padding: 0 20px;
+            }
+
+            .nav-functions {
+                display: none;
+            }
+
+            .content-wrapper {
+                padding: 20px;
+            }
+
+            .filter-toolbar {
+                flex-direction: column;
+                align-items: stretch;
+            }
+
+            .filter-left {
+                flex-direction: column;
+            }
+
+            .search-input {
+                width: 100%;
+            }
+
+            .course-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .pagination {
+                flex-direction: column;
+                gap: 16px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- 导航栏 -->
+    <nav class="navbar">
+        <div class="navbar-logo">
+            <div class="logo-mark">
+                <div class="logo-arc"></div>
+                <div class="logo-line"></div>
+            </div>
+            <span class="logo-text">前滩31</span>
+        </div>
+        <div class="nav-functions">
+            <button class="nav-function active">
+                <i class="fas fa-graduation-cap"></i>
+                课程学习
+            </button>
+            <button class="nav-function">
+                <i class="fas fa-chart-line"></i>
+                学习进度
+            </button>
+            <button class="nav-function">
+                <i class="fas fa-certificate"></i>
+                证书管理
+            </button>
+        </div>
+        <div class="nav-user">
+            <div class="user-avatar">
+                <i class="fas fa-user" style="font-size: 12px;"></i>
+            </div>
+        </div>
+    </nav>
+
+    <div class="main-container">
+        <div class="content-wrapper">
+            <!-- 课程列表视图 -->
+            <div class="course-list-view" id="courseListView">
+                <!-- 页面头部 -->
+                <div class="page-header">
+                    <h1 class="page-title">课程学习</h1>
+                    <p class="page-subtitle">浏览并学习各部门发布的培训课程</p>
+                </div>
+
+                <!-- 筛选工具栏 -->
+                <div class="filter-toolbar">
+                    <div class="filter-left">
+                        <div class="search-box">
+                            <i class="fas fa-search search-icon"></i>
+                            <input type="text" class="search-input" placeholder="搜索课程..." id="searchInput">
+                        </div>
+                        <select class="filter-select" id="deptFilter">
+                            <option value="all">全部部门</option>
+                            <option value="marketing">市场部</option>
+                            <option value="sales">销售部</option>
+                            <option value="hr">人力资源</option>
+                            <option value="tech">技术部</option>
+                        </select>
+                        <select class="filter-select" id="statusFilter">
+                            <option value="all">全部状态</option>
+                            <option value="pending">待学习</option>
+                            <option value="in-progress">学习中</option>
+                            <option value="completed">已完成</option>
+                        </select>
+                        <button class="tag-filter-btn" id="tagFilterBtn">
+                            <i class="fas fa-tags"></i>
+                            <span>标签筛选</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 标签筛选面板 -->
+                <div class="tag-filter-panel" id="tagFilterPanel">
+                    <div class="tag-filter-header">
+                        <span class="tag-filter-title">选择标签</span>
+                        <span class="tag-filter-clear" id="clearTags">清除全部</span>
+                    </div>
+                    <div class="tag-list">
+                        <div class="tag-item" data-tag="marketing">
+                            <span class="color-dot" style="background: #e85d75;"></span>
+                            营销文案
+                        </div>
+                        <div class="tag-item" data-tag="communication">
+                            <span class="color-dot" style="background: #3b82f6;"></span>
+                            客户沟通
+                        </div>
+                        <div class="tag-item" data-tag="brand">
+                            <span class="color-dot" style="background: #8b5cf6;"></span>
+                            品牌策略
+                        </div>
+                        <div class="tag-item" data-tag="data">
+                            <span class="color-dot" style="background: #10b981;"></span>
+                            数据分析
+                        </div>
+                        <div class="tag-item" data-tag="social">
+                            <span class="color-dot" style="background: #f59e0b;"></span>
+                            社交媒体
+                        </div>
+                        <div class="tag-item" data-tag="product">
+                            <span class="color-dot" style="background: #ec4899;"></span>
+                            产品知识
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 课程网格 -->
+                <div class="course-grid" id="courseGrid">
+                    <!-- 课程卡片 1 -->
+                    <div class="course-card" data-course-id="1" onclick="showCourseDetail(1)">
+                        <div class="course-thumbnail">
+                            <img src="https://images.unsplash.com/photo-1552664730-d307ca884978?w=400&h=225&fit=crop" alt="课程封面">
+                            <div class="course-type-icon">
+                                <i class="fas fa-video"></i>
+                            </div>
+                            <div class="course-pinned">
+                                <i class="fas fa-thumbtack"></i>
+                                置顶
+                            </div>
+                            <div class="course-play-btn">
+                                <i class="fas fa-play"></i>
+                            </div>
+                            <div class="course-duration">45 分钟</div>
+                        </div>
+                        <div class="course-content">
+                            <h3 class="course-title">营销文案基础课程：从入门到精通</h3>
+                            <div class="course-tags">
+                                <span class="course-tag" style="background: #e85d75;">营销文案</span>
+                                <span class="course-tag" style="background: #3b82f6;">客户沟通</span>
+                            </div>
+                            <div class="course-meta">
+                                <span><i class="far fa-user-circle"></i> 张经理</span>
+                                <span><i class="far fa-calendar-alt"></i> 2026-03-15</span>
+                            </div>
+                            <div class="course-status-bar">
+                                <span class="course-status in-progress">
+                                    <i class="fas fa-clock"></i>
+                                    学习中
+                                </span>
+                                <div class="course-progress">
+                                    <div class="progress-bar">
+                                        <div class="progress-fill" style="width: 65%;"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="course-badges">
+                                <span class="course-badge exam">
+                                    <i class="fas fa-clipboard-check"></i>
+                                    已关联考试
+                                </span>
+                                <span class="course-badge downloadable">
+                                    <i class="fas fa-download"></i>
+                                    可下载
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 课程卡片 2 -->
+                    <div class="course-card" data-course-id="2" onclick="showCourseDetail(2)">
+                        <div class="course-thumbnail">
+                            <img src="https://images.unsplash.com/photo-1557804506-669a67965ba0?w=400&h=225&fit=crop" alt="课程封面">
+                            <div class="course-type-icon">
+                                <i class="fas fa-file-pdf"></i>
+                            </div>
+                            <div class="course-play-btn">
+                                <i class="fas fa-eye"></i>
+                            </div>
+                            <div class="course-duration">30 分钟</div>
+                        </div>
+                        <div class="course-content">
+                            <h3 class="course-title">客户沟通技巧与实战演练</h3>
+                            <div class="course-tags">
+                                <span class="course-tag" style="background: #3b82f6;">客户沟通</span>
+                            </div>
+                            <div class="course-meta">
+                                <span><i class="far fa-user-circle"></i> 李老师</span>
+                                <span><i class="far fa-calendar-alt"></i> 2026-03-10</span>
+                            </div>
+                            <div class="course-status-bar">
+                                <span class="course-status pending">
+                                    <i class="fas fa-circle"></i>
+                                    待学习
+                                </span>
+                            </div>
+                            <div class="course-badges">
+                                <span class="course-badge expiry">
+                                    <i class="far fa-calendar-times"></i>
+                                    2026-04-10 到期
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 课程卡片 3 -->
+                    <div class="course-card" data-course-id="3" onclick="showCourseDetail(3)">
+                        <div class="course-thumbnail">
+                            <img src="https://images.unsplash.com/photo-1542744173-8e7e53415bb0?w=400&h=225&fit=crop" alt="课程封面">
+                            <div class="course-type-icon">
+                                <i class="fas fa-video"></i>
+                            </div>
+                            <div class="course-play-btn">
+                                <i class="fas fa-play"></i>
+                            </div>
+                            <div class="course-duration">60 分钟</div>
+                        </div>
+                        <div class="course-content">
+                            <h3 class="course-title">品牌定位与传播策略全解析</h3>
+                            <div class="course-tags">
+                                <span class="course-tag" style="background: #8b5cf6;">品牌策略</span>
+                                <span class="course-tag" style="background: #f59e0b;">社交媒体</span>
+                            </div>
+                            <div class="course-meta">
+                                <span><i class="far fa-user-circle"></i> 王总监</span>
+                                <span><i class="far fa-calendar-alt"></i> 2026-03-05</span>
+                            </div>
+                            <div class="course-status-bar">
+                                <span class="course-status completed">
+                                    <i class="fas fa-check-circle"></i>
+                                    已完成
+                                </span>
+                                <div class="course-progress">
+                                    <div class="progress-bar">
+                                        <div class="progress-fill" style="width: 100%;"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="course-badges">
+                                <span class="course-badge exam">
+                                    <i class="fas fa-clipboard-check"></i>
+                                    已关联考试
+                                </span>
+                                <span class="course-badge downloadable">
+                                    <i class="fas fa-download"></i>
+                                    可下载
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 课程卡片 4 -->
+                    <div class="course-card" data-course-id="4" onclick="showCourseDetail(4)">
+                        <div class="course-thumbnail">
+                            <img src="https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=400&h=225&fit=crop" alt="课程封面">
+                            <div class="course-type-icon">
+                                <i class="fas fa-file-powerpoint"></i>
+                            </div>
+                            <div class="course-play-btn">
+                                <i class="fas fa-eye"></i>
+                            </div>
+                            <div class="course-duration">90 分钟</div>
+                        </div>
+                        <div class="course-content">
+                            <h3 class="course-title">数据分析入门：Excel与可视化</h3>
+                            <div class="course-tags">
+                                <span class="course-tag" style="background: #10b981;">数据分析</span>
+                            </div>
+                            <div class="course-meta">
+                                <span><i class="far fa-user-circle"></i> 陈分析师</span>
+                                <span><i class="far fa-calendar-alt"></i> 2026-03-01</span>
+                            </div>
+                            <div class="course-status-bar">
+                                <span class="course-status pending">
+                                    <i class="fas fa-circle"></i>
+                                    待学习
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 课程卡片 5 -->
+                    <div class="course-card" data-course-id="5" onclick="showCourseDetail(5)">
+                        <div class="course-thumbnail">
+                            <img src="https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=400&h=225&fit=crop" alt="课程封面">
+                            <div class="course-type-icon">
+                                <i class="fas fa-video"></i>
+                            </div>
+                            <div class="course-play-btn">
+                                <i class="fas fa-play"></i>
+                            </div>
+                            <div class="course-duration">40 分钟</div>
+                        </div>
+                        <div class="course-content">
+                            <h3 class="course-title">社交媒体运营实战指南</h3>
+                            <div class="course-tags">
+                                <span class="course-tag" style="background: #f59e0b;">社交媒体</span>
+                                <span class="course-tag" style="background: #e85d75;">营销文案</span>
+                            </div>
+                            <div class="course-meta">
+                                <span><i class="far fa-user-circle"></i> 刘运营</span>
+                                <span><i class="far fa-calendar-alt"></i> 2026-02-28</span>
+                            </div>
+                            <div class="course-status-bar">
+                                <span class="course-status in-progress">
+                                    <i class="fas fa-clock"></i>
+                                    学习中
+                                </span>
+                                <div class="course-progress">
+                                    <div class="progress-bar">
+                                        <div class="progress-fill" style="width: 30%;"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 课程卡片 6 -->
+                    <div class="course-card" data-course-id="6" onclick="showCourseDetail(6)">
+                        <div class="course-thumbnail">
+                            <img src="https://images.unsplash.com/photo-1553877522-43269d4ea984?w=400&h=225&fit=crop" alt="课程封面">
+                            <div class="course-type-icon">
+                                <i class="fas fa-file-word"></i>
+                            </div>
+                            <div class="course-play-btn">
+                                <i class="fas fa-eye"></i>
+                            </div>
+                            <div class="course-duration">25 分钟</div>
+                        </div>
+                        <div class="course-content">
+                            <h3 class="course-title">产品知识手册：2026新版详解</h3>
+                            <div class="course-tags">
+                                <span class="course-tag" style="background: #ec4899;">产品知识</span>
+                            </div>
+                            <div class="course-meta">
+                                <span><i class="far fa-user-circle"></i> 产品经理</span>
+                                <span><i class="far fa-calendar-alt"></i> 2026-02-25</span>
+                            </div>
+                            <div class="course-status-bar">
+                                <span class="course-status completed">
+                                    <i class="fas fa-check-circle"></i>
+                                    已完成
+                                </span>
+                                <div class="course-progress">
+                                    <div class="progress-bar">
+                                        <div class="progress-fill" style="width: 100%;"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="course-badges">
+                                <span class="course-badge downloadable">
+                                    <i class="fas fa-download"></i>
+                                    可下载
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 分页 -->
+                <div class="pagination">
+                    <div class="pagination-info">
+                        共 <span>24</span> 门课程，第 <span>1</span> 页，共 <span>4</span> 页
+                    </div>
+                    <div class="pagination-controls">
+                        <button class="pagination-btn" disabled>
+                            <i class="fas fa-chevron-left"></i>
+                        </button>
+                        <button class="pagination-btn active">1</button>
+                        <button class="pagination-btn">2</button>
+                        <button class="pagination-btn">3</button>
+                        <button class="pagination-btn">4</button>
+                        <button class="pagination-btn">
+                            <i class="fas fa-chevron-right"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 课程详情视图 -->
+            <div class="course-detail" id="courseDetailView">
+                <!-- 详情头部 -->
+                <div class="detail-header">
+                    <button class="back-btn" onclick="showCourseList()">
+                        <i class="fas fa-arrow-left"></i>
+                    </button>
+                    <div class="detail-title-section">
+                        <h1 class="detail-title">
+                            <i class="fas fa-video" style="color: var(--color-primary);"></i>
+                            营销文案基础课程：从入门到精通
+                        </h1>
+                        <div class="detail-meta">
+                            <span><i class="fas fa-building"></i> 市场部</span>
+                            <span><i class="far fa-user"></i> 张经理</span>
+                            <span><i class="far fa-clock"></i> 45 分钟</span>
+                            <span><i class="far fa-calendar-alt"></i> 发布时间：2026-03-15 14:30</span>
+                        </div>
+                    </div>
+                    <div class="detail-actions">
+                        <button class="action-btn">
+                            <i class="fas fa-download"></i>
+                            下载资源
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 资源选择器 -->
+                <div class="resource-selector">
+                    <div class="resource-selector-title">课程资源</div>
+                    <div class="resource-list">
+                        <div class="resource-item active">
+                            <i class="fas fa-video"></i>
+                            <span>第一章：文案基础概念.mp4</span>
+                            <span class="resource-size">(128 MB)</span>
+                        </div>
+                        <div class="resource-item">
+                            <i class="fas fa-video"></i>
+                            <span>第二章：标题撰写技巧.mp4</span>
+                            <span class="resource-size">(156 MB)</span>
+                        </div>
+                        <div class="resource-item">
+                            <i class="fas fa-file-pdf"></i>
+                            <span>课程讲义.pdf</span>
+                            <span class="resource-size">(2.4 MB)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 视频播放区域 -->
+                <div class="video-section">
+                    <div class="video-player">
+                        <div class="video-placeholder">
+                            <i class="fas fa-play-circle"></i>
+                            <p>点击播放视频</p>
+                        </div>
+                    </div>
+                    <div class="video-controls">
+                        <button class="action-btn" style="padding: 8px 16px;">
+                            <i class="fas fa-play"></i>
+                        </button>
+                        <div class="video-progress">
+                            <div class="video-progress-bar"></div>
+                        </div>
+                        <span class="video-time">15:30 / 45:00</span>
+                    </div>
+                </div>
+
+                <!-- 课程信息 -->
+                <div class="info-card">
+                    <div class="info-card-header">
+                        <h3 class="info-card-title">课程介绍</h3>
+                        <div class="info-badges">
+                            <span class="info-badge success">
+                                <i class="fas fa-check-circle"></i>
+                                可下载
+                            </span>
+                            <span class="info-badge warning">
+                                <i class="far fa-calendar-times"></i>
+                                2026-06-15 到期
+                            </span>
+                        </div>
+                    </div>
+                    <p class="info-description">
+                        本课程将带您全面了解营销文案的核心概念与撰写技巧。从基础的文案结构到高级的 persuasion 技巧，
+                        通过大量实战案例帮助您快速掌握营销文案的精髓。课程包含视频讲解、配套讲义和实战练习，
+                        适合营销新手和希望提升文案能力的从业者。
+                    </p>
+                    <div class="info-actions">
+                        <button class="action-btn primary" onclick="startLearning()">
+                            <i class="fas fa-play-circle"></i>
+                            开始学习
+                        </button>
+                        <div class="learning-timer" id="learningTimer" style="display: none;">
+                            <i class="fas fa-clock"></i>
+                            <span>00:12:35</span>
+                        </div>
+                        <button class="action-btn" id="finishBtn" style="display: none;" onclick="showFinishModal()">
+                            <i class="fas fa-check-circle"></i>
+                            完成学习
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 评论区 -->
+                <div class="comments-section">
+                    <div class="comments-header">
+                        <h3 class="comments-title">
+                            课程评论
+                            <span class="comments-count">12</span>
+                        </h3>
+                    </div>
+                    <div class="comment-input-area">
+                        <form class="comment-form">
+                            <div class="comment-avatar">U</div>
+                            <div class="comment-input-wrapper">
+                                <textarea class="comment-input" placeholder="分享你的学习心得和课程评论..."></textarea>
+                                <div class="comment-input-footer">
+                                    <span class="comment-hint">已输入 0 字，建议控制在500字以内</span>
+                                    <button type="submit" class="comment-submit">
+                                        <i class="fas fa-paper-plane"></i>
+                                        发表评论
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+                    <div class="comments-list">
+                        <div class="comment-item">
+                            <div class="comment-avatar" style="background: linear-gradient(135deg, #3b82f6, #1d4ed8);">李</div>
+                            <div class="comment-content">
+                                <div class="comment-header">
+                                    <span class="comment-author">李明</span>
+                                    <span class="comment-dept">市场部</span>
+                                    <span class="comment-time">2小时前</span>
+                                </div>
+                                <p class="comment-text">课程内容非常实用，特别是标题撰写技巧部分，让我受益匪浅。建议增加更多实战案例！</p>
+                                <div class="comment-actions">
+                                    <span class="comment-action">
+                                        <i class="far fa-thumbs-up"></i>
+                                        12
+                                    </span>
+                                    <span class="comment-action">
+                                        <i class="fas fa-flower"></i>
+                                        送花
+                                    </span>
+                                    <span class="comment-action">
+                                        <i class="far fa-comment"></i>
+                                        回复
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="comment-item">
+                            <div class="comment-avatar" style="background: linear-gradient(135deg, #10b981, #059669);">王</div>
+                            <div class="comment-content">
+                                <div class="comment-header">
+                                    <span class="comment-author">王小红</span>
+                                    <span class="comment-dept">销售部</span>
+                                    <span class="comment-time">昨天</span>
+                                </div>
+                                <p class="comment-text">作为销售转营销的新人，这门课帮我快速建立了文案思维框架。张经理讲得很清楚，推荐！</p>
+                                <div class="comment-actions">
+                                    <span class="comment-action">
+                                        <i class="far fa-thumbs-up"></i>
+                                        8
+                                    </span>
+                                    <span class="comment-action">
+                                        <i class="fas fa-flower"></i>
+                                        送花
+                                    </span>
+                                    <span class="comment-action">
+                                        <i class="far fa-comment"></i>
+                                        回复
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="comment-item">
+                            <div class="comment-avatar" style="background: linear-gradient(135deg, #f59e0b, #d97706);">陈</div>
+                            <div class="comment-content">
+                                <div class="comment-header">
+                                    <span class="comment-author">陈建国</span>
+                                    <span class="comment-dept">技术部</span>
+                                    <span class="comment-time">3天前</span>
+                                </div>
+                                <p class="comment-text">虽然是技术人员，但学习一些营销文案知识对写技术文档也有帮助。课程结构清晰，值得一看。</p>
+                                <div class="comment-actions">
+                                    <span class="comment-action">
+                                        <i class="far fa-thumbs-up"></i>
+                                        5
+                                    </span>
+                                    <span class="comment-action">
+                                        <i class="fas fa-flower"></i>
+                                        送花
+                                    </span>
+                                    <span class="comment-action">
+                                        <i class="far fa-comment"></i>
+                                        回复
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 确认完成学习模态框 -->
+    <div class="modal-overlay" id="finishModal">
+        <div class="modal">
+            <div class="modal-header">
+                <div class="modal-icon info">
+                    <i class="fas fa-clock"></i>
+                </div>
+                <h3 class="modal-title">确认完成本次学习</h3>
+            </div>
+            <div class="modal-highlight">
+                本次学习时长：<span>00:12:35</span>
+            </div>
+            <div class="modal-content">
+                您确定要完成本次学习吗？学习记录将被保存，进度将根据实际学习时长更新。
+            </div>
+            <div class="modal-actions">
+                <button class="modal-btn secondary" onclick="hideFinishModal()">取消</button>
+                <button class="modal-btn primary" onclick="confirmFinish()">确认完成</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 成功提示模态框 -->
+    <div class="modal-overlay" id="successModal">
+        <div class="modal">
+            <div class="modal-header">
+                <div class="modal-icon success">
+                    <i class="fas fa-check-circle"></i>
+                </div>
+                <h3 class="modal-title">学习记录已保存</h3>
+            </div>
+            <div class="modal-content">
+                恭喜！您的学习记录已成功保存。您的学习进度已经更新，继续保持良好的学习状态！
+            </div>
+            <div class="modal-actions">
+                <button class="modal-btn primary" onclick="hideSuccessModal()">关闭</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 标签筛选面板切换
+        const tagFilterBtn = document.getElementById('tagFilterBtn');
+        const tagFilterPanel = document.getElementById('tagFilterPanel');
+        
+        tagFilterBtn.addEventListener('click', () => {
+            tagFilterPanel.classList.toggle('show');
+            tagFilterBtn.classList.toggle('active');
+        });
+
+        // 标签选择
+        const tagItems = document.querySelectorAll('.tag-item');
+        const selectedTags = new Set();
+
+        tagItems.forEach(item => {
+            item.addEventListener('click', () => {
+                const tag = item.dataset.tag;
+                if (selectedTags.has(tag)) {
+                    selectedTags.delete(tag);
+                    item.classList.remove('active');
+                } else {
+                    selectedTags.add(tag);
+                    item.classList.add('active');
+                }
+                updateTagFilterBtn();
+            });
+        });
+
+        // 清除全部标签
+        document.getElementById('clearTags').addEventListener('click', () => {
+            selectedTags.clear();
+            tagItems.forEach(item => item.classList.remove('active'));
+            updateTagFilterBtn();
+        });
+
+        function updateTagFilterBtn() {
+            const badge = tagFilterBtn.querySelector('.badge');
+            if (selectedTags.size > 0) {
+                if (!badge) {
+                    const newBadge = document.createElement('span');
+                    newBadge.className = 'badge';
+                    newBadge.textContent = selectedTags.size;
+                    tagFilterBtn.appendChild(newBadge);
+                } else {
+                    badge.textContent = selectedTags.size;
+                }
+            } else if (badge) {
+                badge.remove();
+            }
+        }
+
+        // 视图切换
+        const courseListView = document.getElementById('courseListView');
+        const courseDetailView = document.getElementById('courseDetailView');
+
+        function showCourseDetail(courseId) {
+            courseListView.classList.add('hide');
+            courseDetailView.classList.add('show');
+            window.scrollTo(0, 0);
+        }
+
+        function showCourseList() {
+            courseListView.classList.remove('hide');
+            courseDetailView.classList.remove('show');
+            // 停止学习计时
+            stopLearning();
+        }
+
+        // 学习计时
+        let learningInterval = null;
+        let learningSeconds = 755; // 12分35秒
+        const learningTimer = document.getElementById('learningTimer');
+        const finishBtn = document.getElementById('finishBtn');
+
+        function startLearning() {
+            learningTimer.style.display = 'flex';
+            finishBtn.style.display = 'flex';
+            
+            if (!learningInterval) {
+                learningInterval = setInterval(() => {
+                    learningSeconds++;
+                    updateTimerDisplay();
+                }, 1000);
+            }
+        }
+
+        function stopLearning() {
+            if (learningInterval) {
+                clearInterval(learningInterval);
+                learningInterval = null;
+            }
+            learningTimer.style.display = 'none';
+            finishBtn.style.display = 'none';
+        }
+
+        function updateTimerDisplay() {
+            const hours = Math.floor(learningSeconds / 3600).toString().padStart(2, '0');
+            const minutes = Math.floor((learningSeconds % 3600) / 60).toString().padStart(2, '0');
+            const seconds = (learningSeconds % 60).toString().padStart(2, '0');
+            learningTimer.querySelector('span').textContent = `${hours}:${minutes}:${seconds}`;
+        }
+
+        // 模态框
+        const finishModal = document.getElementById('finishModal');
+        const successModal = document.getElementById('successModal');
+
+        function showFinishModal() {
+            finishModal.classList.add('show');
+        }
+
+        function hideFinishModal() {
+            finishModal.classList.remove('show');
+        }
+
+        function confirmFinish() {
+            hideFinishModal();
+            stopLearning();
+            successModal.classList.add('show');
+        }
+
+        function hideSuccessModal() {
+            successModal.classList.remove('show');
+        }
+
+        // 点击模态框外部关闭
+        finishModal.addEventListener('click', (e) => {
+            if (e.target === finishModal) hideFinishModal();
+        });
+
+        successModal.addEventListener('click', (e) => {
+            if (e.target === successModal) hideSuccessModal();
+        });
+
+        // 搜索功能
+        const searchInput = document.getElementById('searchInput');
+        searchInput.addEventListener('input', (e) => {
+            const query = e.target.value.toLowerCase();
+            const cards = document.querySelectorAll('.course-card');
+            
+            cards.forEach(card => {
+                const title = card.querySelector('.course-title').textContent.toLowerCase();
+                if (title.includes(query)) {
+                    card.style.display = 'block';
+                } else {
+                    card.style.display = 'none';
+                }
+            });
+        });
+
+        // 资源选择器
+        const resourceItems = document.querySelectorAll('.resource-item');
+        resourceItems.forEach(item => {
+            item.addEventListener('click', () => {
+                resourceItems.forEach(r => r.classList.remove('active'));
+                item.classList.add('active');
+            });
+        });
+
+        // 评论表单
+        const commentForm = document.querySelector('.comment-form');
+        const commentInput = document.querySelector('.comment-input');
+        const commentHint = document.querySelector('.comment-hint');
+
+        commentInput.addEventListener('input', (e) => {
+            const length = e.target.value.length;
+            commentHint.textContent = `已输入 ${length} 字${length > 500 ? '，建议控制在500字以内' : ''}`;
+            if (length > 500) {
+                commentHint.style.color = '#d97706';
+            } else {
+                commentHint.style.color = 'var(--text-muted)';
+            }
+        });
+
+        commentForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            if (commentInput.value.trim()) {
+                alert('评论提交成功，管理员审核通过后即可显示');
+                commentInput.value = '';
+                commentHint.textContent = '已输入 0 字，建议控制在500字以内';
+            }
+        });
+    </script>
+</body>
+</html>

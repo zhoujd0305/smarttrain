@@ -1,5 +1,6 @@
 import React, { createContext, useState, useEffect, useContext, useRef, ReactNode } from 'react';
 import { useNotification } from './NotificationContext';
+import { userApi } from '../../services/apiService';
 
 // Define user type
 interface User {
@@ -35,6 +36,8 @@ interface AuthContextType {
   loading: boolean;
   error: string | null;
   clearError: () => void;
+  updateUserAvatar: (avatarUrl: string) => void;
+  updateUser: (userData: Partial<User>) => void;
 }
 
 // Create auth context
@@ -91,6 +94,15 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       });
 
       if (!response.ok) {
+        // If user is frozen, show error message and logout
+        if (response.status === 403) {
+          const errorData = await response.json().catch(() => ({
+            message: 'Account is frozen'
+          }));
+          showNotification(errorData.message, 'error');
+          logout();
+          return;
+        }
         throw new Error('Failed to fetch user profile');
       }
 
@@ -120,54 +132,18 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     setError(null);
 
     try {
-      console.log('Sending login request to:', `${API_BASE_URL}/users/login`);
-      console.log('Request body:', { email, password });
-      const response = await fetch(`${API_BASE_URL}/users/login`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ email, password })
-      });
-      console.log('Login response status:', response.status);
-      console.log('Login response headers:', response.headers);
-      const responseText = await response.text();
-      console.log('Login response text:', responseText);
-      let responseData;
-      try {
-        responseData = JSON.parse(responseText);
-      } catch (e) {
-        console.error('Failed to parse response:', e);
+      console.log('Sending login request using userApi:', { email, password });
+      // Use userApi.login instead of direct fetch
+      const responseData = await userApi.login({ email, password });
+      console.log('Login response data:', responseData);
+
+      // Extract token and user data from response
+      const newToken = responseData.token;
+      const userData = responseData.user;
+
+      if (!newToken || !userData) {
         throw new Error('Invalid response from server');
       }
-
-      if (!response.ok) {
-        // Use already parsed responseData for error handling
-        const errorData = responseData || {
-          message: 'Login failed'
-        };
-        
-        // Enhance error message for user friendliness
-        let errorMessage = errorData.message || 'Login failed. Please try again.';
-        
-        if (errorMessage.includes('Invalid email or password')) {
-          // Try to determine if it's an email or password issue
-          // In a real app, the backend should return more specific errors
-          // For now, we'll display a generic but helpful message
-          errorMessage = '邮箱或密码错误，请检查输入';
-        } else if (errorMessage.includes('User not found')) {
-          errorMessage = '该邮箱未注册，请先注册';
-        } else if (errorMessage.includes('password')) {
-          errorMessage = '密码错误，请重新输入';
-        } else if (errorMessage.includes('suspended') || errorMessage.includes('locked')) {
-          errorMessage = '您的账号已被禁用或锁定，请联系管理员';
-        }
-        
-        throw new Error(errorMessage);
-      }
-
-      // Use already parsed responseData
-      const { token: newToken, user: userData } = responseData;
 
       // Save token to localStorage
       localStorage.setItem('token', newToken);
@@ -175,6 +151,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       setUser(userData);
     } catch (err: any) {
       console.error('Login error:', err);
+      // The error message is already enhanced by apiService
       const errorMessage = err.message || 'Login failed. Please try again.';
       setError(errorMessage);
       showNotification(errorMessage, 'error');
@@ -346,6 +323,16 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
+  // Update user avatar
+  const updateUserAvatar = (avatarUrl: string) => {
+    setUser(prev => prev ? { ...prev, avatar: avatarUrl } : null);
+  };
+
+  // Update user data
+  const updateUser = (userData: Partial<User>) => {
+    setUser(prev => prev ? { ...prev, ...userData } : null);
+  };
+
   // Context value
   const contextValue: AuthContextType = {
     user,
@@ -357,7 +344,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     logout,
     loading,
     error,
-    clearError
+    clearError,
+    updateUserAvatar,
+    updateUser
   };
 
   return (

@@ -5,27 +5,43 @@ import ExamCenter from './pages/ExamCenter';
 import AIInteraction from './pages/AIInteraction';
 import AdminCenter from './pages/AdminCenter';
 import PersonalCenter from './pages/PersonalCenter';
+// import MyTasks from './pages/MyTasks'; // HIDDEN
+import CommunicationCenter from './pages/CommunicationCenter';
+import GrowthCenter from './src/pages/GrowthCenter/GrowthCenter';
 import Login from './pages/Login';
 import Register from './pages/Register';
+import DraftCourseEditModal from './src/components/DraftCourseEditModal';
+import GlobalTaskLayer from './src/components/GlobalTaskLayer';
 import { Course, Exam, Question, ExamResult } from './types';
 import { useAuth } from './src/context/AuthContext';
 import { useNotification } from './src/context/NotificationContext';
-import { courseApi, examApi, notificationApi } from './services/apiService';
+import { courseApi, examApi, notificationApi, clearRequestCache } from './services/apiService';
 import { generateAvatarUrl } from './src/utils/nameProcessor';
 
 // Logo Asset
 import logo from './src/logo.png';
 
 
-type Tab = 'video-creation' | 'course-learning' | 'exam-center' | 'ai-interaction' | 'personal' | 'admin';
+type Tab = 'video-creation' | 'course-learning' | 'exam-center' | 'communication' | 'growth' | 'personal' | 'admin'; // 'my-tasks' HIDDEN, 'notification-manage' 已改为弹窗模式
 
 
 const App: React.FC = () => {
   const { user, isAuthenticated, logout } = useAuth();
-  const { unreadCount, fetchUnreadCount } = useNotification();
+  const { hasUnread, unreadCount, fetchUnreadCount } = useNotification();
   const [showLogin, setShowLogin] = useState<boolean>(true);
-  const [currentTab, setCurrentTab] = useState<Tab>('video-creation');
+  const [currentTab, setCurrentTab] = useState<Tab>('course-learning');
   const [personalTab, setPersonalTab] = useState<'overview' | 'messages'>('overview');
+  
+  // 从 URL 参数读取初始标签页
+  useEffect(() => {
+    const urlParams = new URLSearchParams(window.location.search);
+    const tabParam = urlParams.get('tab') as Tab;
+    if (tabParam && ['personal'].includes(tabParam)) {
+      setCurrentTab(tabParam);
+      // 清除 URL 参数
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
   
   // Centralized State
   const [courses, setCourses] = useState<Course[]>([]);
@@ -36,6 +52,8 @@ const App: React.FC = () => {
 
   // Draft Editing State
   const [draftToEdit, setDraftToEdit] = useState<{ course: Course, exam?: Exam } | null>(null);
+  // Modal State for Draft Course Editing
+  const [isDraftEditModalOpen, setIsDraftEditModalOpen] = useState<boolean>(false);
 
   // Fetch data from backend when component mounts and when authenticated state changes
   const fetchData = async () => {
@@ -46,9 +64,10 @@ const App: React.FC = () => {
       setError(null);
       
       // Fetch courses and exams in parallel using apiService
+      // Use forceRefresh: true to bypass cache and get fresh data
       const [coursesData, examsResponse] = await Promise.all([
-        courseApi.getAllCourses(),
-        examApi.getAllExams()
+        courseApi.getAllCourses(undefined, true),
+        examApi.getAllExams({} as any, 1, 100, true)
       ]);
       
       setCourses(coursesData);
@@ -83,7 +102,7 @@ const App: React.FC = () => {
   useEffect(() => {
     if (isAuthenticated && !hasPermission(currentTab)) {
       // Find the first tab that user has permission to access
-      const validTabs: Tab[] = ['course-learning', 'exam-center', 'ai-interaction', 'personal'];
+      const validTabs: Tab[] = ['course-learning', 'exam-center', 'personal'];
       const firstValidTab = validTabs.find(tab => hasPermission(tab));
       if (firstValidTab) {
         setCurrentTab(firstValidTab);
@@ -93,11 +112,12 @@ const App: React.FC = () => {
 
 
 
+  // 当认证状态变化时，立即刷新未读消息数
+  // NotificationContext 内部已经实现了轮询机制，这里只需要在认证状态变化时触发一次
   useEffect(() => {
-    fetchUnreadCount();
-    // 每30秒刷新一次未读消息数量
-    const interval = setInterval(fetchUnreadCount, 30000);
-    return () => clearInterval(interval);
+    if (isAuthenticated) {
+      fetchUnreadCount();
+    }
   }, [isAuthenticated, fetchUnreadCount]);
 
   // Switch between login and register pages
@@ -123,9 +143,17 @@ const App: React.FC = () => {
       
       // 1. Prepare course data for backend - remove file object and other non-persistent fields
       let courseDataToSave = { ...course };
-      // Remove file object from request body - it's not a direct field in Course model
+      // Get isDownloadable directly from course object (it's no longer nested in file object)
+      let isDownloadable: boolean | undefined = courseDataToSave.isDownloadable;
+      // Remove file object from request body if it exists - it's not a direct field in Course model
       if ('file' in courseDataToSave) {
         delete (courseDataToSave as any).file;
+      }
+      // Ensure isDownloadable is properly set
+      (courseDataToSave as any).isDownloadable = isDownloadable;
+      // Remove files array from request body if it exists
+      if ('files' in courseDataToSave) {
+        delete (courseDataToSave as any).files;
       }
       
       // 2. Save Course to backend
@@ -149,7 +177,19 @@ const App: React.FC = () => {
         }
       });
 
-      // 3. Handle Exam
+      // 3. Clear course-related cache and refresh data to ensure all components get latest data
+      clearRequestCache('/courses');
+      // Force refresh courses from backend to ensure thumbnail and other updates are reflected
+      const refreshedCourses = await courseApi.getAllCourses({}, true);
+      if (refreshedCourses && Array.isArray(refreshedCourses.courses)) {
+        setCourses(refreshedCourses.courses);
+      } else if (refreshedCourses && Array.isArray(refreshedCourses.data)) {
+        setCourses(refreshedCourses.data);
+      } else if (Array.isArray(refreshedCourses)) {
+        setCourses(refreshedCourses);
+      }
+
+      // 4. Handle Exam
       if (exam) {
         // Add or Update Exam in backend
         let savedExam;
@@ -211,12 +251,14 @@ const App: React.FC = () => {
 
   // Handle Edit Request from Admin Center
   const handleEditDraft = (course: Course) => {
+    // Always allow editing draft courses, regardless of whether they have resources
+    // The DraftCourseEditModal component will handle the resource upload workflow
     const associatedExam = exams.find(e => e.courseId === course.id);
     setDraftToEdit({ course, exam: associatedExam });
-    setCurrentTab('video-creation');
+    setIsDraftEditModalOpen(true);
   };
 
-  // Delete Course
+  // Delete Single Course
   const handleDeleteCourse = async (id: string) => {
     try {
       // First delete associated exam from backend to avoid foreign key constraint
@@ -234,17 +276,37 @@ const App: React.FC = () => {
     }
   };
 
+  // Delete Multiple Courses
+  const handleDeleteCoursesBulk = async (ids: string[]) => {
+    try {
+      // Use the bulk delete API endpoint
+      await courseApi.deleteCoursesBulk(ids);
+      
+      // Update state by refetching all courses and exams
+      // This ensures the state is in sync with the backend
+      await fetchData();
+    } catch (err) {
+      console.error('Failed to delete courses:', err);
+      setError('Failed to delete courses. Please try again.');
+    }
+  };
+
   // Check if user has permission to access a specific tab
   const hasPermission = (tab: Tab): boolean => {
     const userRole = user?.role;
+    const userId = user?.id;
     
     switch (tab) {
       case 'video-creation':
-        // Only ENTERPRISE_ADMIN and ADMIN can access
-        return userRole === 'ENTERPRISE_ADMIN' || userRole === 'ADMIN';
+        // Allow ADMIN, ENTERPRISE_ADMIN, and course owners to access
+        // Course owners can edit their own courses through handleEditDraft
+        return userRole === 'ENTERPRISE_ADMIN' || userRole === 'ADMIN' || !!draftToEdit?.course;
       case 'admin':
-        // Only ENTERPRISE_ADMIN and ADMIN can access
-        return userRole === 'ENTERPRISE_ADMIN' || userRole === 'ADMIN';
+        // All roles can access admin center, but tabs inside are controlled
+        return true;
+      case 'communication':
+        // All roles can access these tabs
+        return true;
       default:
         // All roles can access other tabs
         return true;
@@ -298,15 +360,22 @@ const App: React.FC = () => {
         return <CourseLearning courses={courses} />;
       case 'exam-center':
         return <ExamCenter onExamComplete={handleExamComplete} />;
-      case 'ai-interaction':
-        return <AIInteraction />;
+
+      // case 'my-tasks':
+      //   return <MyTasks />;
+      case 'communication':
+        return <CommunicationCenter />;
+      case 'growth':
+        return <GrowthCenter />;
       case 'admin':
         return (
-          <AdminCenter 
-            courses={courses} 
-            onUpdateCourse={(c) => handleSaveCourse(c)} 
-            onDeleteCourse={handleDeleteCourse} 
+          <AdminCenter
+            courses={courses}
+            onUpdateCourse={(c) => handleSaveCourse(c)}
+            onDeleteCourse={handleDeleteCourse}
+            onDeleteCoursesBulk={handleDeleteCoursesBulk}
             onEditDraft={handleEditDraft}
+            onNavigate={(tab) => setCurrentTab(tab as Tab)}
           />
         );
       case 'personal':
@@ -323,7 +392,7 @@ const App: React.FC = () => {
   // If not authenticated, show login or register page
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen bg-[#f0f2f5]">
+      <div className="min-h-screen" style={{ backgroundColor: '#fdf8f8' }}>
         {showLogin ? (
           <Login onRegisterClick={handleRegisterClick} />
         ) : (
@@ -334,142 +403,185 @@ const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f0f2f5]">
-      {/* CSS Styles for Logo */}
-      <style>{`
-        .demo-logo {
-          color: white;
-          font-size: 20px;
-          font-weight: 600;
-          letter-spacing: -0.5px;
-        }
-      `}</style>
-      {/* Top Header */}
-      <header className="bg-[#001529] text-white h-16 flex items-center justify-between px-6 shadow-md z-10 sticky top-0">
-        <div className="flex items-center h-full">
-          {/* Logo Area - Custom Implementation */}
-          <div className="flex items-center gap-4 mr-12 cursor-pointer" onClick={() => {
-            setCurrentTab('video-creation');
-            refreshData();
-          }}>
-             <img 
-               src={logo} 
-               alt="前滩31" 
-               style={{
-                 height: '72px',
-                 width: 'auto',
-                 filter: 'brightness(0) invert(1)',
-                 borderRadius: '8px'
-               }}
-             />
-             <div className="w-px h-5 bg-gray-600 mx-1"></div>
-             <span className="demo-logo">智能培训平台</span>
+    <div className="min-h-screen flex flex-col" style={{ backgroundColor: '#fdf8f8' }}>
+        {/* Draft Course Edit Modal */}
+        {draftToEdit && (
+          <DraftCourseEditModal
+            isOpen={isDraftEditModalOpen}
+            onClose={() => {
+              setIsDraftEditModalOpen(false);
+              setDraftToEdit(null);
+            }}
+            onSave={handleSaveCourse}
+            initialData={draftToEdit.course}
+            initialExam={draftToEdit.exam}
+          />
+        )}
+        {/* CSS Styles for Logo */}
+        <style>{`
+          .demo-logo {
+            color: white;
+            font-size: 20px;
+            font-weight: 600;
+            letter-spacing: -0.5px;
+          }
+        `}</style>
+        {/* Top Header */}
+        <header 
+          className="h-16 flex items-center justify-between px-6 z-50 sticky top-0"
+          style={{ 
+            backgroundColor: 'rgba(255, 255, 255, 0.92)',
+            backdropFilter: 'blur(20px)',
+            boxShadow: '0 2px 8px rgba(196, 30, 58, 0.06)',
+            borderBottom: '1px solid rgba(196, 30, 58, 0.05)'
+          }}
+        >
+          <div className="flex items-center h-full">
+            {/* Logo Area - Custom Implementation */}
+            <div className="flex items-center gap-4 mr-12 cursor-pointer" onClick={() => {
+              setCurrentTab('course-learning');
+              refreshData();
+            }}>
+               <img 
+                 src={logo} 
+                 alt="前滩31" 
+                 style={{
+                   height: '72px',
+                   width: 'auto',
+                   borderRadius: '8px'
+                 }}
+               />
+               <div className="w-px h-5 mx-1" style={{ backgroundColor: 'rgba(196, 30, 58, 0.2)' }}></div>
+               <span className="text-2xl font-bold" style={{ color: '#2d1810', letterSpacing: '-0.5px', fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}>智能培训平台</span>
+            </div>
+
+            {/* Navigation Links */}
+            <nav className="h-full flex space-x-1">
+               <button 
+                 onClick={() => {
+                   setCurrentTab('course-learning');
+                   refreshData();
+                 }}
+                 className={`h-full px-6 flex items-center gap-2 text-sm font-medium transition-all border-b-2 relative overflow-hidden
+                 ${currentTab === 'course-learning' ? 'text-[#c41e3a]' : 'border-transparent text-[#8b6b6b] hover:text-[#c41e3a] hover:bg-[rgba(196,30,58,0.04)]'}`}
+                 style={{ borderColor: currentTab === 'course-learning' ? '#c41e3a' : 'transparent' }}
+               >
+                 <i className="fas fa-book-reader"></i> 课程学习
+               </button>
+               <button 
+                 onClick={() => {
+                   setCurrentTab('exam-center');
+                   refreshData();
+                 }}
+                 className={`h-full px-6 flex items-center gap-2 text-sm font-medium transition-all border-b-2 relative overflow-hidden
+                 ${currentTab === 'exam-center' ? 'text-[#c41e3a]' : 'border-transparent text-[#8b6b6b] hover:text-[#c41e3a] hover:bg-[rgba(196,30,58,0.04)]'}`}
+                 style={{ borderColor: currentTab === 'exam-center' ? '#c41e3a' : 'transparent' }}
+               >
+                 <i className="fas fa-clipboard-check"></i> 考试中心
+               </button>
+
+               
+               {/* My Tasks - All roles - HIDDEN */}
+              {/* <button 
+                onClick={() => {
+                  setCurrentTab('my-tasks');
+                  refreshData();
+                }}
+                className={`h-full px-6 flex items-center gap-2 text-sm font-medium transition-all border-b-2 relative overflow-hidden
+                ${currentTab === 'my-tasks' ? 'text-[#c41e3a]' : 'border-transparent text-[#8b6b6b] hover:text-[#c41e3a] hover:bg-[rgba(196,30,58,0.04)]'}`}
+                style={{ borderColor: currentTab === 'my-tasks' ? '#c41e3a' : 'transparent' }}
+              >
+                <i className="fas fa-tasks"></i> 我的任务
+              </button> */}
+              
+              {/* Communication Center - All roles */}
+              <button 
+                onClick={() => {
+                  setCurrentTab('communication');
+                  refreshData();
+                }}
+                className={`h-full px-6 flex items-center gap-2 text-sm font-medium transition-all border-b-2 relative overflow-hidden
+                ${currentTab === 'communication' ? 'text-[#c41e3a]' : 'border-transparent text-[#8b6b6b] hover:text-[#c41e3a] hover:bg-[rgba(196,30,58,0.04)]'}`}
+                style={{ borderColor: currentTab === 'communication' ? '#c41e3a' : 'transparent' }}
+              >
+                <i className="fas fa-comments"></i> 交流中心
+              </button>
+              
+              {/* Growth Center - All roles */}
+              <button 
+                onClick={() => {
+                  setCurrentTab('growth');
+                  refreshData();
+                }}
+                className={`h-full px-6 flex items-center gap-2 text-sm font-medium transition-all border-b-2 relative overflow-hidden
+                ${currentTab === 'growth' ? 'text-[#c41e3a]' : 'border-transparent text-[#8b6b6b] hover:text-[#c41e3a] hover:bg-[rgba(196,30,58,0.04)]'}`}
+                style={{ borderColor: currentTab === 'growth' ? '#c41e3a' : 'transparent' }}
+              >
+                <i className="fas fa-trophy"></i> 成长中心
+              </button>
+              
+              {/* Admin Center - All roles can access, but tabs inside are controlled */}
+              <button 
+                onClick={() => {
+                  setCurrentTab('admin');
+                  refreshData();
+                }}
+                className={`h-full px-6 flex items-center gap-2 text-sm font-medium transition-all border-b-2 relative overflow-hidden
+                ${currentTab === 'admin' ? 'text-[#c41e3a]' : 'border-transparent text-[#8b6b6b] hover:text-[#c41e3a] hover:bg-[rgba(196,30,58,0.04)]'}`}
+                style={{ borderColor: currentTab === 'admin' ? '#c41e3a' : 'transparent' }}
+              >
+                <i className="fas fa-cogs"></i> 管理中心
+              </button>
+            </nav>
           </div>
 
-          {/* Navigation Links */}
-          <nav className="h-full flex space-x-1">
-             {/* Course Creation - Only for ENTERPRISE_ADMIN and ADMIN */}
-             {(user?.role === 'ENTERPRISE_ADMIN' || user?.role === 'ADMIN') && (
-               <button 
-                 onClick={() => {
-                   setCurrentTab('video-creation');
-                   refreshData();
-                 }}
-                 className={`h-full px-6 flex items-center gap-2 text-sm font-medium transition-colors border-b-2 
-                 ${currentTab === 'video-creation' ? 'bg-[#1890ff] border-[#1890ff] text-white' : 'border-transparent text-gray-300 hover:text-white hover:bg-white/10'}`}
-               >
-                 <i className="fas fa-file-upload"></i> 课程制作
-               </button>
-             )}
-             
+          {/* User Profile / Right Nav */}
+          <div className="flex items-center gap-4">
              <button 
-               onClick={() => {
-                 setCurrentTab('course-learning');
-                 refreshData();
-               }}
-               className={`h-full px-6 flex items-center gap-2 text-sm font-medium transition-colors border-b-2 
-               ${currentTab === 'course-learning' ? 'bg-[#1890ff] border-[#1890ff] text-white' : 'border-transparent text-gray-300 hover:text-white hover:bg-white/10'}`}
+               className="relative transition-colors hover:text-[#c41e3a]"
+               style={{ color: '#8b6b6b' }}
+               onClick={() => handlePersonalClick('messages')}
              >
-               <i className="fas fa-book-reader"></i> 课程学习
+               <i className="far fa-bell text-lg"></i>
+               {unreadCount > 0 && (
+                 <span className="absolute -top-1 -right-1 text-white text-[10px] font-bold rounded-full w-4 h-4 flex items-center justify-center animate-pulse" style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}>
+                   {unreadCount > 99 ? '99+' : unreadCount}
+                 </span>
+               )}
              </button>
+             <div 
+               className="flex items-center gap-2 cursor-pointer px-3 py-1.5 rounded-full transition-all hover:shadow-sm"
+               style={{ backgroundColor: '#f5eded' }}
+               onClick={() => handlePersonalClick('overview')}
+             >
+               <img src={user?.avatar || generateAvatarUrl(user?.name || '')} alt="User" className="w-8 h-8 rounded-full" style={{ border: '2px solid rgba(196, 30, 58, 0.1)' }} />
+               <span className="text-sm" style={{ color: '#5c4033' }}>个人中心</span>
+             </div>
              <button 
-               onClick={() => {
-                 setCurrentTab('exam-center');
-                 refreshData();
-               }}
-               className={`h-full px-6 flex items-center gap-2 text-sm font-medium transition-colors border-b-2 
-               ${currentTab === 'exam-center' ? 'bg-[#1890ff] border-[#1890ff] text-white' : 'border-transparent text-gray-300 hover:text-white hover:bg-white/10'}`}
+               onClick={logout}
+               className="px-2 py-1 rounded transition-colors hover:text-[#c41e3a]"
+               style={{ color: '#8b6b6b' }}
+               title="退出登录"
              >
-               <i className="fas fa-clipboard-check"></i> 考试中心
+               <i className="fas fa-sign-out-alt"></i>
              </button>
-             <button 
-               onClick={() => {
-                 setCurrentTab('ai-interaction');
-                 refreshData();
-               }}
-               className={`h-full px-6 flex items-center gap-2 text-sm font-medium transition-colors border-b-2 
-               ${currentTab === 'ai-interaction' ? 'bg-[#1890ff] border-[#1890ff] text-white' : 'border-transparent text-gray-300 hover:text-white hover:bg-white/10'}`}
-             >
-               <i className="fas fa-comments"></i> AI互动
-             </button>
-             
-             {/* Admin Center - Only for ENTERPRISE_ADMIN and ADMIN */}
-             {(user?.role === 'ENTERPRISE_ADMIN' || user?.role === 'ADMIN') && (
-               <button 
-                 onClick={() => {
-                   setCurrentTab('admin');
-                   refreshData();
-                 }}
-                 className={`h-full px-6 flex items-center gap-2 text-sm font-medium transition-colors border-b-2 
-                 ${currentTab === 'admin' ? 'bg-[#1890ff] border-[#1890ff] text-white' : 'border-transparent text-gray-300 hover:text-white hover:bg-white/10'}`}
-               >
-                 <i className="fas fa-cogs"></i> 管理中心
-               </button>
-             )}
-          </nav>
-        </div>
+          </div>
+        </header>
 
-        {/* User Profile / Right Nav */}
-        <div className="flex items-center gap-4">
-           <button 
-             className="text-gray-300 hover:text-white relative"
-             onClick={() => handlePersonalClick('messages')}
-           >
-             <i className="far fa-bell text-lg"></i>
-             {unreadCount > 0 && (
-               <span className="absolute -top-0.5 -right-0.5 bg-red-500 text-white text-[10px] font-bold rounded-full min-w-[14px] h-4 flex items-center justify-center px-1">
-                 {unreadCount > 99 ? '99+' : unreadCount}
-               </span>
-             )}
-           </button>
-           <div 
-             className="flex items-center gap-2 cursor-pointer hover:bg-white/10 px-2 py-1 rounded transition-colors" 
-             onClick={() => handlePersonalClick('overview')}
-           >
-             <img src={user?.avatar || generateAvatarUrl(user?.name || '')} alt="User" className="w-8 h-8 rounded-full border border-gray-500" />
-             <span className="text-sm text-gray-200">个人中心</span>
-           </div>
-           <button 
-             onClick={logout}
-             className="text-gray-300 hover:text-white px-2 py-1 rounded transition-colors"
-             title="退出登录"
-           >
-             <i className="fas fa-sign-out-alt"></i>
-           </button>
-        </div>
-      </header>
+        {/* Main Content Area */}
+        <main className="flex-1 p-6 overflow-auto max-w-[1920px] mx-auto w-full">
+          <div className="h-full w-full">
+              {renderContent()}
+          </div>
+        </main>
 
-      {/* Main Content Area */}
-      <main className="flex-1 p-6 overflow-hidden max-w-[1920px] mx-auto w-full">
-        <div className="h-full w-full">
-            {renderContent()}
-        </div>
-      </main>
-
-      {/* Footer */}
-      <footer className="text-center py-4 text-xs text-gray-400 bg-[#f0f2f5]">
-         前滩31智能培训平台 ©2025 Created by 上海电信
-      </footer>
+        {/* Footer */}
+        <footer className="text-center py-4 text-xs" style={{ color: '#8b6b6b', backgroundColor: '#fdf8f8' }}>
+           前滩31智能培训平台 ©2026 
+        </footer>
+        
+        {/* Global Task Layer for Task Monitors */}
+        <GlobalTaskLayer />
     </div>
   );
 };

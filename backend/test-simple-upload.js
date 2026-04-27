@@ -11,8 +11,8 @@ async function testFileUpload() {
     // First, login as admin to get token
     console.log('Logging in as admin...');
     const loginResponse = await axios.post('http://localhost:3002/api/users/login', {
-      email: 'admin@example.com',
-      password: 'Admin@123'
+      email: 'admin@newbund31.com',
+      password: 'Admin@newbund31'
     });
     
     const token = loginResponse.data.token;

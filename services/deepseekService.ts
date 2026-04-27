@@ -1,21 +1,22 @@
 import { OpenAI } from 'openai';
+import { examApi } from './apiService';
 
-// Initialize DeepSeek Client lazily to avoid initialization order issues
+// Initialize Alibaba Qwen Client lazily to avoid initialization order issues
 let openai: OpenAI | null = null;
 
 const getOpenAIClient = () => {
   if (!openai) {
     openai = new OpenAI({
-      apiKey: 'sk-8e70ecfa564f45b5b33696f7e76f9693',
-      baseURL: 'https://api.deepseek.com',
+      apiKey: process.env.ALIYUN_API_KEY || 'sk-64bca1e97413475ead6a116f3298b757',
+      baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
       dangerouslyAllowBrowser: true,
     });
   }
   return openai;
 };
 
-const MODEL_CHAT = 'deepseek-chat'; // DeepSeek-V3.2-Exp non-thinking mode
-const MODEL_REASONER = 'deepseek-reasoner'; // DeepSeek-V3.2-Exp thinking mode
+const MODEL_CHAT = 'qwen3.5-plus'; // Alibaba Qwen chat model
+const MODEL_REASONER = 'qwen3.5-plus'; // Alibaba Qwen reasoning model
 
 /**
  * Generates a video script based on raw training material text.
@@ -53,7 +54,7 @@ export const generateVideoScript = async (rawText: string, tone: string = "Profe
 };
 
 /**
- * Generates exam questions based on a topic or text.
+ * Generates exam questions based on a topic or text via backend API.
  */
 export const generateExamQuestions = async (
   topic: string, 
@@ -61,61 +62,34 @@ export const generateExamQuestions = async (
   signal?: AbortSignal
 ) => {
   try {
-    const total = counts.choice + counts.trueFalse + counts.fillInBlank;
-    const prompt = `Generate ${total} exam questions about "${topic}" for corporate training.
+    // Create a timeout controller if signal is not provided
+    const timeoutController = new AbortController();
+    const finalSignal = signal || timeoutController.signal;
     
-    Strictly follow these quantities:
-    - ${counts.choice} Single Choice questions (type: 'single_choice'). Provide 4 options.
-    - ${counts.trueFalse} True/False questions (type: 'true_false'). Options must be ["正确", "错误"].
-    - ${counts.fillInBlank} Fill-in-the-Blank questions (type: 'fill_in_the_blank'). The question text MUST contain "____" (4 underscores) to indicate where the blank is. The 'correctAnswer' must be the specific word or phrase that fills the blank. Options array must be empty.
+    // Set a longer timeout for exam generation
+    const timeoutId = setTimeout(() => {
+      timeoutController.abort();
+    }, 60000);
     
-    Output a JSON array of questions with the following structure:
-    [
-      {
-        "text": "题目文本",
-        "type": "single_choice",
-        "options": ["选项1", "选项2", "选项3", "选项4"],
-        "correctAnswer": "选项1"
-      },
-      {
-        "text": "题目文本",
-        "type": "true_false",
-        "options": ["正确", "错误"],
-        "correctAnswer": "正确"
-      },
-      {
-        "text": "题目文本____",
-        "type": "fill_in_the_blank",
-        "options": [],
-        "correctAnswer": "填空内容"
-      }
-    ]
-    
-    Important rules:
-    1. Do NOT include the "id" field in your output.
-    2. Use exact values for "type": 'single_choice', 'true_false', or 'fill_in_the_blank'.
-    3. For single_choice questions, provide exactly 4 options.
-    4. For true_false questions, options must be exactly ["正确", "错误"].
-    5. For fill_in_the_blank questions, options must be an empty array [].
-    6. The "correctAnswer" must match exactly one of the options for single_choice and true_false questions.
-    7. For fill_in_the_blank questions, the "correctAnswer" must be the exact word or phrase that fills the blank.
-    8. Output only JSON, no other text, comments, or explanations.
-    9. Ensure the JSON is valid and properly formatted.
-    10. Make the questions relevant to the topic and suitable for corporate training.`;
-
-    const response = await getOpenAIClient().chat.completions.create({
-      model: MODEL_REASONER,
-      messages: [
-        { role: 'system', content: 'You are a helpful assistant. Always output valid JSON. Do not include any other text, comments, or explanations in your response.' },
-        { role: 'user', content: prompt }
-      ],
-      temperature: 0.6,
-      max_tokens: 3000,
-      ...(signal && { signal }),
-    });
-    
-    const content = response.choices[0].message.content || "[]";
-    return JSON.parse(content);
+    try {
+      // Call backend API using apiService with longer timeout
+      const response = await examApi.generateExam({
+        courseContent: topic,
+        questionType: 'mixed', // Pass mixed type, backend will handle distribution based on counts
+        questionCount: counts.choice + counts.trueFalse + counts.fillInBlank,
+        countChoice: counts.choice,
+        countTrueFalse: counts.trueFalse,
+        countFillInBlank: counts.fillInBlank
+      }, {
+        timeout: 60000 // Set longer timeout for exam generation
+      });
+      
+      clearTimeout(timeoutId);
+      return response.questions || [];
+    } catch (error) {
+      clearTimeout(timeoutId);
+      throw error;
+    }
   } catch (error) {
     console.error("Error generating exam:", error);
     return [];

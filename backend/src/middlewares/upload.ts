@@ -14,9 +14,10 @@ const storage = multer.diskStorage({
     cb(null, uploadsDir);
   },
   filename: (req, file, cb) => {
-    // Generate a unique filename
+    // Generate a unique filename using UUID to avoid encoding issues with Chinese characters
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    cb(null, `${uniqueSuffix}-${file.originalname}`);
+    const fileExtension = path.extname(file.originalname);
+    cb(null, `${uniqueSuffix}${fileExtension}`);
   },
 });
 
@@ -39,8 +40,8 @@ const fileFilter = (req: any, file: any, cb: any) => {
   }
 };
 
-// Configure multer
-const upload = multer({
+// Configure multer for single file upload
+const uploadSingle = multer({
   storage,
   fileFilter,
   limits: {
@@ -48,4 +49,14 @@ const upload = multer({
   },
 });
 
-export default upload;
+// Configure multer for multiple files upload (max 10 files)
+const uploadMultiple = multer({
+  storage,
+  fileFilter,
+  limits: {
+    fileSize: 500 * 1024 * 1024, // 500MB file size limit per file
+    files: 10, // Limit to 10 files per request
+  },
+});
+
+export { uploadSingle, uploadMultiple };

@@ -14,10 +14,18 @@ class User extends Model {
   public department!: string;
   public role!: 'ENTERPRISE_ADMIN' | 'ADMIN' | 'EMPLOYEE';
   public status!: 'active' | 'suspended';
+  public isFrozen!: boolean;
   public lastActive!: Date;
+  public pointBalance!: number;
+  // 密保问题相关字段
+  public securityQuestion!: string | null;
+  public securityAnswer!: string | null;
   public readonly createdAt!: Date;
   public readonly updatedAt!: Date;
-  
+
+  // 兼容字段
+  public username?: string;
+
   // Associations暂时注释，兼容没有department_id列的数据库结构
   // public readonly departmentInfo?: Department;
 }
@@ -48,7 +56,7 @@ User.init(
     avatar: {
       type: DataTypes.STRING(255),
       allowNull: false,
-      defaultValue: 'https://via.placeholder.com/150',
+      defaultValue: '/default-product.png',
     },
     loginId: {
       type: DataTypes.STRING(100),
@@ -81,10 +89,32 @@ User.init(
       allowNull: false,
       defaultValue: 'active',
     },
+    isFrozen: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      field: 'is_frozen',
+    },
     lastActive: {
       type: DataTypes.DATE,
       allowNull: true,
       field: 'last_active',
+    },
+    pointBalance: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 0,
+      field: 'point_balance',
+    },
+    securityQuestion: {
+      type: DataTypes.STRING(255),
+      allowNull: true,
+      field: 'security_question',
+    },
+    securityAnswer: {
+      type: DataTypes.STRING(255),
+      allowNull: true,
+      field: 'security_answer',
     },
     createdAt: {
       type: DataTypes.DATE,

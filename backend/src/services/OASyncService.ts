@@ -11,12 +11,13 @@ import { generateAvatarUrl } from '../utils/nameProcessor';
 class OASyncService {
   // 生成MD5签名
   private generateMd5Header() {
-    const currentDateTime = dayjs().add(8, 'hour').format('YYYYMMDDHHmmss');
+    // 使用服务器本地时间（服务器应设置为东八区时间）
+    const currentDateTime = dayjs().format('YYYYMMDDHHmmss');
     const md5Source = `${OA_CONFIG.SYSTEM_ID}${OA_CONFIG.D_PASSWORD}${currentDateTime}`;
     const Md5 = crypto.createHash('md5').update(md5Source).digest('hex').toLowerCase();
-    
-    console.log(`[OA SYNC] 生成签名: SYSTEM_ID=${OA_CONFIG.SYSTEM_ID}, D_PASSWORD=${OA_CONFIG.D_PASSWORD}, TIMESTAMP=${currentDateTime}, SIGN=${Md5}`);
-    
+
+    console.log(`[OA SYNC] 生成签名: SYSTEM_ID=${OA_CONFIG.SYSTEM_ID}, TIMESTAMP=${currentDateTime}, SIGN=${Md5}`);
+
     return { currentDateTime, Md5 };
   }
 
@@ -213,7 +214,7 @@ class OASyncService {
           }
         });
 
-        // 生成头像
+        // 生成头像（仅用于新用户，现有用户不更新头像）
         const avatar = generateAvatarUrl(oaName);
         
         // 处理邮箱，确保格式正确且唯一
@@ -249,13 +250,16 @@ class OASyncService {
 
         if (existingUser) {
           // 更新现有用户
+          // 注意：不更新 isFrozen 字段，冻结状态不受OA同步影响
+          // 注意：不更新 avatar 字段，保留用户自定义头像
           await existingUser.update({
             name: oaName,
             email: processedEmail,
             department: departmentName,
             status: newStatus as 'active' | 'suspended',
-            avatar: avatar,
             loginId: oaId // 确保loginId字段被更新
+            // isFrozen 字段不在这里更新，保持原有值
+            // avatar 字段不在这里更新，保留用户自定义头像
           });
           
           if (isActive) {

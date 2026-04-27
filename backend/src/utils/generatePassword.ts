@@ -6,21 +6,21 @@ import sequelize from '../models/index';
 async function generateAndUpdatePassword() {
   try {
     // Generate password hash
-    const password = 'Admin@123';
+    const password = 'Admin@newbund31';
     const hashedPassword = await bcrypt.hash(password, 10);
     console.log('Generated hash:', hashedPassword);
-    
+
     // Connect to database
     await sequelize.authenticate();
     console.log('Connected to database');
-    
+
     // Find or create admin user
     const [user, created] = await User.findOrCreate({
-      where: { email: 'admin@example.com' },
+      where: { email: 'admin@newbund31.com' },
       defaults: {
-        name: 'Admin',
+        name: '系统管理员',
         password: hashedPassword,
-        avatar: 'https://via.placeholder.com/150',
+        avatar: '/default-product.png',
         department: '管理部',
         role: 'ENTERPRISE_ADMIN',
         status: 'active'

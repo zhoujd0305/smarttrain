@@ -71,6 +71,8 @@ UserCourseRecord.init(
     sequelize,
     tableName: 'user_course_records',
     timestamps: true,
+    createdAt: 'created_at',
+    updatedAt: 'updated_at',
     indexes: [
       // 添加联合索引，优化常用查询
       {

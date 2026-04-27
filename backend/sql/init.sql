@@ -122,7 +122,7 @@ CREATE INDEX idx_notifications_read ON notifications(`read`);
 -- 插入初始数据
 -- 插入管理员用户
 INSERT INTO users (id, name, email, password, department, role, status)
-VALUES (UUID(), 'Admin User', 'admin@example.com', '$2b$10$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW', 'IT', 'ADMIN', 'active')
+VALUES (UUID(), '系统管理员', 'admin@newbund31.com', '$2b$10$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW', 'IT', 'ADMIN', 'active')
 ON DUPLICATE KEY UPDATE updatedAt = CURRENT_TIMESTAMP;
 
 -- 插入示例课程

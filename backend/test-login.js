@@ -10,7 +10,7 @@ async function testLogin() {
     console.log('Database connection established successfully.');
 
     // 查找用户
-    const user = await User.findOne({ where: { email: 'admin@example.com' } });
+    const user = await User.findOne({ where: { email: 'admin@newbund31.com' } });
     if (!user) {
       console.log('User not found');
       return;
@@ -19,7 +19,7 @@ async function testLogin() {
     console.log('Stored password hash:', user.password);
 
     // 测试密码验证
-    const password = 'Admin@123';
+    const password = 'Admin@newbund31';
     const isPasswordValid = await bcrypt.compare(password, user.password);
     console.log('Password valid:', isPasswordValid);
 

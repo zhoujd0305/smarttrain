@@ -14,18 +14,25 @@ interface VideoCreationProps {
 }
 
 const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, initialExam }) => {
-  // Steps: 'upload' -> 'details' -> 'exam' -> 'success'
-  const [currentStep, setCurrentStep] = useState<'upload' | 'details' | 'exam' | 'success'>('upload');
+  // Steps: 'upload' -> 'basic' -> 'details' -> 'success'
+  // upload: 上传文件
+  // basic: 填写课程名称
+  // details: 填写课程基本信息
+  // success: 成功页面
+  const [currentStep, setCurrentStep] = useState<'upload' | 'basic' | 'details' | 'success'>('upload');
   
   // Auth
   const { user: currentUser, isAuthenticated } = useAuth();
   // Notification hook
   const { showNotification } = useNotification();
   
-  // File State
-  const [uploadedFile, setUploadedFile] = useState<File | null>(null);
+  // File State - Support multiple files (max 10)
+  const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [fileType, setFileType] = useState<'video' | 'document'>('document');
-  const [previewUrl, setPreviewUrl] = useState<string>('');
+  const [fileIds, setFileIds] = useState<string[]>([]);
+  const [previewUrls, setPreviewUrls] = useState<string[]>([]);
+  const [ksFolderId, setKsFolderId] = useState<string>('');
 
   // Course Form State
   const [courseTitle, setCourseTitle] = useState('');
@@ -33,19 +40,19 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
   // New: Target departments (for department-based visibility)
   const [targetDepartments, setTargetDepartments] = useState<string[]>([]);
   const [description, setDescription] = useState('');
+
+  // 部门列表常量
+  const ALL_DEPARTMENTS = ['财务部', '场地运营部', '多元化经营部', '副总经理室', '人事行政部', '市场部', '文娱商务活动部', '舞台技术部', '香港', '雅辰-总经理室', '演艺节目部', '业务发展及合约部', '资产管理部', '资产管理部-工程', '总经理室'];
   const [author, setAuthor] = useState(''); // Default will be set from currentUser
-  const [duration, setDuration] = useState<number>(0);
-  // 缩略图状态
-  const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
-  const [thumbnailUrl, setThumbnailUrl] = useState<string>('');
-  const [isUploadingThumbnail, setIsUploadingThumbnail] = useState<boolean>(false);
-  const [thumbnailFileId, setThumbnailFileId] = useState<string>('');
-  // 下载控制和到期时间
-  const [isDownloadable, setIsDownloadable] = useState<boolean>(true);
+  const [duration, setDuration] = useState<number>(15);
+  const [durationError, setDurationError] = useState<string>('');
+  const [durationTouched, setDurationTouched] = useState<boolean>(false);
+  // 下载控制和到期时间 - 默认为不可下载
+  const [isDownloadable, setIsDownloadable] = useState<boolean>(false);
   const [expiryDate, setExpiryDate] = useState<string>('');
 
   // Exam State
-  const [includeExam, setIncludeExam] = useState(false);
+  const [includeExam, setIncludeExam] = useState(false); // Always false, exam feature is disabled
   const [questions, setQuestions] = useState<Question[]>([]);
   const [isGeneratingExam, setIsGeneratingExam] = useState(false);
   const [generationProgress, setGenerationProgress] = useState(0);
@@ -69,14 +76,14 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
   const [uploadedBytes, setUploadedBytes] = useState(0);
   const [totalBytes, setTotalBytes] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [resultStatus, setResultStatus] = useState<'published' | 'draft'>('published');
+  const [resultStatus, setResultStatus] = useState<'published' | 'draft' | 'processing' | 'pending_approval'>('published');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadAbortController = useRef<AbortController | null>(null);
 
   // Set default author and department from current user when component mounts
   useEffect(() => {
     if (currentUser && !initialData) {
-      setAuthor(currentUser.name || currentUser.username || '管理员');
+      setAuthor(currentUser.name || '管理员');
       setDepartment(currentUser.department);
     }
   }, [currentUser, initialData]);
@@ -88,21 +95,28 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
         setDepartment(initialData.department || '财务部');
         setDescription(initialData.description || '');
         setAuthor(initialData.author);
-        setDuration(initialData.duration);
+        setDuration(Number(initialData.duration));
         setFileType(initialData.type);
-        // Set fileId from initialData if available
-        if (initialData.fileId) {
-            setFileId(initialData.fileId);
+        
+        // Flag to check if course has resources
+        let hasResources = false;
+        
+        // Set initial files if available (for edit mode)
+        if (initialData.files && initialData.files.length > 0) {
+            // Mock existing files
+            const mockFiles = initialData.files.map(file => ({ name: file.originalName } as File));
+            setUploadedFiles(mockFiles);
+            setFileIds(initialData.files.map(file => file.id));
+            setPreviewUrls(initialData.files.map(file => file.url));
+            hasResources = true;
+        } else if (initialData.fileId && initialData.resourceUrl) {
+            // Handle old single file format
+            setFileIds([initialData.fileId]);
+            setPreviewUrls([initialData.resourceUrl]);
+            setUploadedFiles([{ name: 'Existing File' } as File]);
+            hasResources = true;
         }
-        if (initialData.resourceUrl) {
-            setPreviewUrl(initialData.resourceUrl);
-            setUploadedFile({ name: 'Existing File' } as File); // Mock file object
-            setCurrentStep('details');
-        }
-        // 加载初始缩略图
-        if (initialData.thumbnail) {
-            setThumbnailUrl(initialData.thumbnail);
-        }
+        
         // 加载下载控制和到期时间
         if (initialData.expiryDate) {
             const date = new Date(initialData.expiryDate);
@@ -123,7 +137,14 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
         } else {
             setTargetDepartments([]);
         }
+        
+        // Set initial step based on whether course has resources
+        // If no resources, start with upload step
+        // If has resources, start with details step
+        setCurrentStep(hasResources ? 'details' : 'upload');
     }
+    
+    // Load exam data if available
     if (initialExam) {
             setIncludeExam(true);
             if (initialExam.questions) {
@@ -168,28 +189,49 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
         }
   }, [initialData, initialExam]);
 
-  // 清理函数：组件卸载时释放blob URL
-  useEffect(() => {
-    return () => {
-      // 释放blob URL，避免内存泄漏
-      if (thumbnailUrl && thumbnailUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(thumbnailUrl);
-      }
-    };
-  }, [thumbnailUrl]);
-
-  // 1. Handle File Selection
+  // 1. Handle File Selection (Multiple Files)
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      processFile(file);
+    const files = e.target.files;
+    if (files && files.length > 0) {
+      const newFiles = Array.from(files);
+      // Limit to 10 files total
+      const combinedFiles = [...selectedFiles, ...newFiles].slice(0, 10);
+      setSelectedFiles(combinedFiles);
     }
   };
 
-  // Add state for fileId
-  const [fileId, setFileId] = useState<string>('');
+  // Remove selected file
+  const removeSelectedFile = (index: number) => {
+    const newFiles = [...selectedFiles];
+    newFiles.splice(index, 1);
+    setSelectedFiles(newFiles);
+  };
 
-  const processFile = async (file: File) => {
+  // Remove uploaded file
+  const removeUploadedFile = (index: number) => {
+    const newFiles = [...uploadedFiles];
+    const newFileIds = [...fileIds];
+    const newPreviewUrls = [...previewUrls];
+    newFiles.splice(index, 1);
+    newFileIds.splice(index, 1);
+    newPreviewUrls.splice(index, 1);
+    setUploadedFiles(newFiles);
+    setFileIds(newFileIds);
+    setPreviewUrls(newPreviewUrls);
+  };
+
+  // Upload all selected files
+  const uploadSelectedFiles = async () => {
+    if (selectedFiles.length === 0) {
+      showNotification('请先选择要上传的文件', 'warning');
+      return;
+    }
+
+    if (!courseTitle) {
+      showNotification('请先填写课程名称', 'warning');
+      return;
+    }
+
     // Check if user is authenticated
     if (!isAuthenticated) {
       showNotification('请先登录后再上传文件', 'error');
@@ -199,103 +241,62 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
     setIsUploading(true);
     setUploadProgress(0);
     setUploadedBytes(0);
-    setTotalBytes(file.size);
+    
+    // Calculate total size for progress tracking
+    const totalSize = selectedFiles.reduce((sum, file) => sum + file.size, 0);
+    setTotalBytes(totalSize);
     
     // Create AbortController for cancellation
     uploadAbortController.current = new AbortController();
     
     try {
-        // Use real file upload API - provide default values for courseId and resourceType
-        const uploadResult = await fileApi.uploadFile(
-            file, 
-            '0', 
-            'main',
-            (progress, uploaded, total) => {
-                // 更新真实进度
-                setUploadProgress(progress);
-                setUploadedBytes(uploaded);
-                setTotalBytes(total);
-            }
-        );
-        
-        // 设置最终进度为100%
-        setUploadProgress(100);
-        setUploadedBytes(file.size);
-        
-        setUploadedFile(file);
-        setFileId(uploadResult.id);
-        
-        // Determine type based on extension
-        const isVideo = file.type.startsWith('video') || file.name.endsWith('.mp4');
-        setFileType(isVideo ? 'video' : 'document');
-        setCourseTitle(file.name.replace(/\.[^/.]+$/, "")); // Default title
-        
-        // Use the permanent URL from the server
-        setPreviewUrl(uploadResult.url);
-
-        // Auto-detect "duration" mock
-        setDuration(isVideo ? 330 : 15);
-        
-        // Default deadline - include time component for backend compatibility
-        const nextMonth = new Date();
-        nextMonth.setMonth(nextMonth.getMonth() + 1);
-        nextMonth.setHours(23, 59, 59, 0); // Set to end of day
-        const year = nextMonth.getFullYear();
-        const month = String(nextMonth.getMonth() + 1).padStart(2, '0');
-        const day = String(nextMonth.getDate()).padStart(2, '0');
-        const hours = String(nextMonth.getHours()).padStart(2, '0');
-        const minutes = String(nextMonth.getMinutes()).padStart(2, '0');
-        setExamDeadline(`${year}-${month}-${day}T${hours}:${minutes}`); // Format: YYYY-MM-DDTHH:mm
-
-        setIsUploading(false);
-        setCurrentStep('details');
-    } catch (error: any) {
-        console.error('File upload failed:', error);
-        setIsUploading(false);
-        showNotification(error.message || '文件上传失败', 'error');
-    } finally {
-        // Clear AbortController
-        uploadAbortController.current = null;
-    }
-  };
-
-  // 处理缩略图上传
-  const handleUploadThumbnail = async () => {
-    if (!thumbnailFile) return;
-    
-    setIsUploadingThumbnail(true);
-    
-    try {
-        // 使用临时 courseId，实际创建课程时会更新
-        const tempCourseId = initialData?.id || '0';
-        
-        // Use real file upload API with progress tracking
-        const uploadResult = await fileApi.uploadFile(
-            thumbnailFile, 
-            tempCourseId, 
-            'thumbnail',
-            (progress, uploaded, total) => {
-                console.log(`Thumbnail upload progress: ${progress}% (${uploaded}/${total} bytes)`);
-                // 可以添加进度条显示逻辑
-            }
-        );
-        
-        console.log('Thumbnail upload result:', uploadResult);
-        setThumbnailFileId(uploadResult.id);
-        setThumbnailUrl(uploadResult.url);
-        setIsUploadingThumbnail(false);
-        
-        // 显示成功提示
-        showNotification('缩略图上传成功', 'success');
-    } catch (error: any) {
-        console.error('Thumbnail upload failed:', error);
-        // 上传失败时，重置thumbnailUrl为初始状态或现有服务器URL
-        if (!initialData?.thumbnail && thumbnailUrl.startsWith('blob:')) {
-            setThumbnailUrl('');
+      // 调用批量上传API，传入课程名称和父文件夹ID
+      const uploadResult = await fileApi.uploadMultipleFiles(
+        selectedFiles, 
+        '0', // 临时courseId，新创建的课程会自动生成UUID
+        courseTitle, // 课程名称，用于创建KS子文件夹
+        '4ef03002-f1dc-47f1-bbc7-738226daf0ff', // 父文件夹ID：培训课程
+        (progress, uploaded, total) => {
+          // 更新整体进度
+          const overallProgress = Math.round((uploaded / total) * 100);
+          setUploadProgress(overallProgress);
+          setUploadedBytes(uploaded);
         }
-        setIsUploadingThumbnail(false);
-        // 显示错误提示
-        showNotification(error.message || '缩略图上传失败，请重试', 'error');
+      );
+      
+      // 设置最终进度为100%
+      setUploadProgress(100);
+      setUploadedBytes(totalSize);
+      
+      // Update state with uploaded files and KS folder ID
+      setUploadedFiles(prev => [...prev, ...selectedFiles]);
+      setFileIds(prev => [...prev, ...uploadResult.fileIds]);
+      setPreviewUrls(prev => [...prev, ...uploadResult.fileUrls]);
+      setSelectedFiles([]);
+      
+      // Save the KS folder ID returned from the server
+      if (uploadResult.ksFolderId) {
+        setKsFolderId(uploadResult.ksFolderId);
+        console.log(`KS folder ID saved: ${uploadResult.ksFolderId}`);
+      }
+      
+      // Determine type based on first file
+      if (uploadResult.fileIds.length > 0 && selectedFiles.length > 0) {
+        const firstFile = selectedFiles[0];
+        const isVideo = firstFile.type.startsWith('video') || firstFile.name.endsWith('.mp4');
+        setFileType(isVideo ? 'video' : 'document');
+      }
+      
+      setIsUploading(false);
+      setCurrentStep('details'); // Move to details step after upload
+      showNotification(`成功上传 ${selectedFiles.length} 个文件`, 'success');
+    } catch (error: any) {
+      console.error('File upload failed:', error);
+      setIsUploading(false);
+      showNotification(error.message || '文件上传失败', 'error');
+    } finally {
+      // Clear AbortController
+      uploadAbortController.current = null;
     }
   };
 
@@ -410,17 +411,36 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
       setQuestions(questions.filter(q => q.id !== id));
   };
 
+  // Validate duration
+  const validateDuration = (value: number): boolean => {
+    if (value < 2) {
+      setDurationError('要求学习时长不能少于2分钟');
+      return false;
+    }
+    setDurationError('');
+    return true;
+  };
+
   // 3. Finalize (Publish or Draft)
-  const handleFinalize = async (status: 'published' | 'draft') => {
-    // If we have an uploadedFile object (even mock) or a previewUrl, we can proceed
-    if (!uploadedFile && !previewUrl) return;
-    
-    // Validate exam questions if including exam and publishing
-    if (includeExam && questions.length === 0) {
-      showNotification('考试需要添加至少一道题目才能发布', 'error');
+  const handleFinalize = async (status: 'published' | 'draft' | 'processing' | 'pending_approval') => {
+    // Only check for resources if publishing or submitting for approval
+    // Allow saving draft without resources
+    if ((status === 'published' || status === 'processing') && uploadedFiles.length === 0 && fileIds.length === 0) {
+      showNotification('请先上传课程资源文件', 'error');
       return;
     }
-    
+
+    // Validate duration before publishing
+    if (status === 'published' || status === 'processing') {
+      setDurationTouched(true);
+      if (!validateDuration(duration)) {
+        showNotification('要求学习时长不能少于2分钟，请修改后再发布', 'error');
+        return;
+      }
+    }
+
+    // Exam validation is skipped since exam feature is disabled
+
     setIsProcessing(true);
     setResultStatus(status);
 
@@ -428,40 +448,35 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
         // For new courses, don't set id - let backend generate UUID
         // For existing courses, use the initialData.id
         const currentDate = new Date().toISOString();
-        // 确保只保存有效的缩略图URL，排除blob:开头的本地预览URL
-        let finalThumbnailUrl = thumbnailUrl;
-        if (finalThumbnailUrl && finalThumbnailUrl.startsWith('blob:')) {
-            // 如果是本地预览URL且没有初始缩略图，则使用默认图片
-            finalThumbnailUrl = initialData?.thumbnail || (fileType === 'video' 
-                ? 'https://picsum.photos/400/225?random=' + Date.now() 
-                : 'https://picsum.photos/400/225?random=document');
-        }
+        
+        // Use default thumbnail - use default course image
+        const defaultThumbnailUrl = '/default-course.png';
         
         const newCourse: Course = {
             id: initialData?.id || '', // Empty string for new courses
             title: courseTitle,
-            thumbnail: finalThumbnailUrl || initialData?.thumbnail || (fileType === 'video' 
-                ? 'https://picsum.photos/400/225?random=' + Date.now() 
-                : 'https://picsum.photos/400/225?random=document'),
+            thumbnail: initialData?.thumbnail || defaultThumbnailUrl, // Use existing thumbnail or default
             duration: duration,
             author: author,
             status: status,
             description: description || '暂无简介',
-            resourceUrl: previewUrl, 
+            resourceUrl: previewUrls[0] || '', // Use first file as main resource URL for backward compatibility
             type: fileType,
-            fileId: fileId || initialData?.fileId || '',
+            fileId: fileIds[0] || initialData?.fileId || '', // Use first fileId for backward compatibility
             department: department,
             target_departments: targetDepartments.length > 0 ? targetDepartments : [], // Empty array means general access
             targetDepartments: targetDepartments.length > 0 ? targetDepartments : [], // For frontend compatibility
             expiryDate: expiryDate ? new Date(expiryDate).toISOString() : null,
             createdAt: initialData?.createdAt || currentDate,
-            updatedAt: initialData?.updatedAt || currentDate
+            updatedAt: initialData?.updatedAt || currentDate,
+            ksFolderId: ksFolderId // Include the KS folder ID that was created during file upload
         };
         
         // Prepare additional data to send to onSave
         const courseData = {
             ...newCourse,
-            isDownloadable: isDownloadable
+            isDownloadable: isDownloadable,
+            fileIds: fileIds.length > 0 ? fileIds : initialData?.fileId ? [initialData.fileId] : [] // Pass all fileIds as array
         };
 
         let newExam: Exam | null | undefined = undefined;
@@ -508,8 +523,10 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
 
   // 4. Reset
   const handleReset = () => {
-      setUploadedFile(null);
-      setPreviewUrl('');
+      setUploadedFiles([]);
+      setSelectedFiles([]);
+      setFileIds([]);
+      setPreviewUrls([]);
       setCourseTitle('');
       setDescription('');
       setIncludeExam(false);
@@ -536,7 +553,7 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                   <span className="font-bold text-gray-800">"{courseTitle}"</span> 
                   {resultStatus === 'published' ? (
                       <>
-                        {includeExam ? ' 及其配套考试 ' : ''} 已上架。<br/>
+                        已上架。<br/>
                         学员现在可以直接在线学习。
                       </>
                   ) : (
@@ -587,6 +604,7 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                     ref={fileInputRef} 
                     className="hidden" 
                     accept=".mp4,.mov,.pdf,.ppt,.pptx,.docx"
+                    multiple
                     onChange={handleFileChange}
                  />
 
@@ -644,13 +662,55 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                           <i className="fas fa-cloud-upload-alt text-5xl text-primary"></i>
                        </div>
                        <h3 className="text-2xl font-bold text-gray-800 mb-2 group-hover:text-primary transition-colors">点击或拖拽文件到此处</h3>
-                       <p className="text-gray-500 mb-8">支持 MP4, PDF, PPTX, DOCX (最大 500MB)</p>
+                       <p className="text-gray-500 mb-8">支持 MP4, PDF, PPTX, DOCX (最大 500MB)，最多上传10个文件</p>
                        <button className="px-8 py-3 bg-primary text-white rounded-full font-medium shadow-lg shadow-blue-500/20 hover:shadow-blue-500/40 hover:-translate-y-1 transition-all">
                           选择文件
                        </button>
                     </>
                  )}
               </div>
+
+              {/* Selected Files List */}
+              {selectedFiles.length > 0 && (
+                <div className="w-full max-w-2xl mt-8 bg-white rounded-3xl border border-gray-200 p-6 shadow-sm">
+                  <h3 className="text-lg font-bold text-gray-800 mb-3 flex items-center gap-2">
+                    <i className="fas fa-file-alt text-primary"></i> 已选择的文件 ({selectedFiles.length})
+                  </h3>
+                  <div className="space-y-2 max-h-40 overflow-y-auto">
+                    {selectedFiles.map((file, index) => (
+                      <div key={index} className="flex items-center justify-between bg-gray-50 p-3 rounded-xl border border-gray-200">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 bg-blue-50 rounded-lg flex items-center justify-center">
+                            <i className="fas fa-file text-primary"></i>
+                          </div>
+                          <div>
+                            <p className="font-medium text-gray-800 text-sm truncate max-w-xs">{file.name}</p>
+                            <p className="text-xs text-gray-500">{formatBytes(file.size)}</p>
+                          </div>
+                        </div>
+                        <button 
+                          onClick={() => removeSelectedFile(index)}
+                          className="text-red-500 hover:text-red-700"
+                        >
+                          <i className="fas fa-trash"></i>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Next Button */}
+                  <div className="mt-6 flex justify-end">
+                    <button 
+                      onClick={() => setCurrentStep('basic')}
+                      disabled={selectedFiles.length === 0}
+                      className={`px-8 py-3 rounded-xl font-bold shadow-lg transition-all flex items-center justify-center gap-2 ${selectedFiles.length === 0 ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-primary hover:bg-blue-600 text-white hover:-translate-y-1 shadow-blue-500/30'}`}
+                    >
+                      <span>下一步：填写课程名称</span>
+                      <i className="fas fa-arrow-right"></i>
+                    </button>
+                  </div>
+                </div>
+              )}
            </div>
         </div>
       );
@@ -661,24 +721,31 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
     return (
         <div className="flex flex-col h-full animate-fade-in max-w-6xl mx-auto py-6 px-4">
            <div className="mb-6 flex items-center gap-2">
-              <button onClick={() => !initialData && handleReset()} className="text-gray-400 hover:text-gray-700 text-sm">
-                 <i className="fas fa-arrow-left mr-1"></i> {initialData ? '返回' : '返回上传'}
+              <button onClick={() => initialData ? handleReset() : setCurrentStep('basic')} className="text-gray-400 hover:text-gray-700 text-sm">
+                 <i className="fas fa-arrow-left mr-1"></i> {initialData ? '返回' : '返回基本信息'}
               </button>
               <div className="h-4 w-px bg-gray-300 mx-2"></div>
-              <h2 className="text-xl font-bold text-gray-800">1. 编辑课程信息 {initialData && <span className="text-xs font-normal text-orange-500 border border-orange-200 bg-orange-50 px-2 py-0.5 rounded ml-2">编辑草稿</span>}</h2>
+              <h2 className="text-xl font-bold text-gray-800">2. 编辑课程信息 {initialData && <span className="text-xs font-normal text-orange-500 border border-orange-200 bg-orange-50 px-2 py-0.5 rounded ml-2">编辑草稿</span>}</h2>
            </div>
-    
+
            <div className="flex flex-col lg:flex-row gap-8 h-full">
               {/* Left: Preview */}
               <div className="w-full lg:w-2/3 bg-black rounded-2xl overflow-hidden shadow-lg relative flex flex-col">
-                 {fileType === 'video' ? (
-                    <video src={previewUrl} controls className="w-full h-full object-contain bg-black" />
+                 {previewUrls.length > 0 ? (
+                   fileType === 'video' ? (
+                     <video src={previewUrls[0]} controls className="w-full h-full object-contain bg-black" />
+                   ) : (
+                     <div className="flex-1 bg-gray-100 flex flex-col items-center justify-center text-gray-500">
+                         <i className="fas fa-file-pdf text-6xl text-red-500 mb-4"></i>
+                         <p className="font-medium text-lg">文档预览模式</p>
+                         <p className="text-sm">{uploadedFiles[0]?.name || initialData?.title}</p>
+                     </div>
+                   )
                  ) : (
-                    <div className="flex-1 bg-gray-100 flex flex-col items-center justify-center text-gray-500">
-                        <i className="fas fa-file-pdf text-6xl text-red-500 mb-4"></i>
-                        <p className="font-medium text-lg">文档预览模式</p>
-                        <p className="text-sm">{uploadedFile?.name || initialData?.title}</p>
-                    </div>
+                   <div className="flex-1 bg-gray-100 flex flex-col items-center justify-center text-gray-500">
+                     <i className="fas fa-file-alt text-6xl mb-4"></i>
+                     <p className="font-medium text-lg">无文件预览</p>
+                   </div>
                  )}
               </div>
     
@@ -721,13 +788,40 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                               />
                           </div>
                           <div className="flex-1">
-                              <label className="block text-sm font-bold text-gray-700 mb-1.5">要求学习时长（分钟）</label>
-                              <input 
-                                type="number" 
+                              <label className="block text-sm font-bold text-gray-700 mb-1.5">
+                                要求学习时长（分钟）
+                                <span className="text-red-500 ml-1">*</span>
+                              </label>
+                              <input
+                                type="number"
                                 value={duration}
-                                onChange={(e) => setDuration(Number(e.target.value))}
-                                className="w-full px-4 py-2.5 border border-gray-300 rounded-xl outline-none"
+                                onChange={(e) => {
+                                  const value = Number(e.target.value);
+                                  setDuration(value);
+                                  if (durationTouched || value < 5) {
+                                    validateDuration(value);
+                                  }
+                                }}
+                                onBlur={() => {
+                                  setDurationTouched(true);
+                                  validateDuration(duration);
+                                }}
+                                className={`w-full px-4 py-2.5 border rounded-xl outline-none transition-colors ${
+                                  durationError
+                                    ? 'border-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-200'
+                                    : 'border-gray-300 focus:border-primary focus:ring-2 focus:ring-primary/20'
+                                }`}
+                                min="2"
                               />
+                              {durationError && (
+                                <p className="text-xs mt-1.5 text-red-600 flex items-center gap-1">
+                                  <i className="fas fa-exclamation-circle"></i>
+                                  {durationError}
+                                </p>
+                              )}
+                              <p className="text-xs mt-1.5 text-gray-400">
+                                最低要求：2分钟
+                              </p>
                           </div>
                        </div>
     
@@ -741,71 +835,7 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                           ></textarea>
                        </div>
 
-                       {/* 缩略图上传 */}
-                       <div>
-                          <label className="block text-sm font-bold text-gray-700 mb-1.5">课程缩略图</label>
-                          <div className="mt-2 space-y-3">
-                            {/* 缩略图预览 */}
-                            <div className="relative w-full rounded-xl overflow-hidden shadow-md h-48 bg-gray-100 flex items-center justify-center">
-                              {isUploadingThumbnail ? (
-                                <div className="text-center">
-                                  <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary mx-auto mb-2"></div>
-                                  <p className="text-sm text-gray-600">上传中...</p>
-                                </div>
-                              ) : (
-                                <img 
-                                  src={thumbnailUrl || (initialData?.thumbnail || (fileType === 'video' 
-                                      ? 'https://picsum.photos/400/225?random=' + Date.now() 
-                                      : 'https://picsum.photos/400/225?random=document'))} 
-                                  alt="课程缩略图" 
-                                  className="w-full h-full object-cover"
-                                />
-                              )}
-                            </div>
-                            
-                            {/* 上传按钮 */}
-                            <div className="flex items-center gap-3">
-                              <input 
-                                type="file" 
-                                accept="image/jpeg, image/png, image/gif, image/webp" 
-                                onChange={(e) => {
-                                  const file = e.target.files?.[0];
-                                  if (file) {
-                                    setThumbnailFile(file);
-                                    // 生成本地预览URL
-                                    const previewUrl = URL.createObjectURL(file);
-                                    setThumbnailUrl(previewUrl);
-                                  }
-                                }} 
-                                className="hidden" 
-                                id="thumbnail-upload"
-                              />
-                              <label 
-                                htmlFor="thumbnail-upload" 
-                                className="flex items-center gap-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg cursor-pointer transition-colors"
-                              >
-                                <i className="fas fa-upload"></i>
-                                选择图片
-                              </label>
-                              <button 
-                                onClick={async () => {
-                                  if (thumbnailFile) {
-                                    await handleUploadThumbnail();
-                                  }
-                                }} 
-                                disabled={!thumbnailFile || isUploadingThumbnail}
-                                className="px-4 py-2 bg-primary hover:bg-blue-600 text-white rounded-lg transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed"
-                              >
-                                {isUploadingThumbnail ? '上传中...' : '上传缩略图'}
-                              </button>
-                            </div>
-                            
-                            {/* 提示信息 */}
-                            <p className="text-xs text-gray-500">
-                              支持 JPEG、PNG、GIF、WebP 格式，建议尺寸 400x225 像素
-                            </p>
-                          </div>
-                       </div>
+
 
                        {/* 下载控制 */}
                        <div className="flex items-center justify-between bg-green-50 p-4 rounded-xl border border-green-100 cursor-pointer hover:bg-green-100 transition-colors"
@@ -826,28 +856,30 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                          <label className="block text-sm font-bold text-gray-700 mb-1.5">面向部门</label>
                          <div className="bg-white p-4 rounded-xl border border-gray-200">
                            <div className="flex items-center gap-3 mb-4">
-                             <input 
-                               type="checkbox" 
-                               id="general-department" 
-                               checked={targetDepartments.length === 0} 
+                             <input
+                               type="checkbox"
+                               id="select-all-departments"
+                               checked={targetDepartments.length === ALL_DEPARTMENTS.length}
                                onChange={(e) => {
                                  if (e.target.checked) {
+                                   setTargetDepartments([...ALL_DEPARTMENTS]);
+                                 } else {
                                    setTargetDepartments([]);
                                  }
                                }}
                                className="w-4 h-4 text-primary focus:ring-primary border-gray-300 rounded"
                              />
-                             <label htmlFor="general-department" className="text-sm text-gray-700">
-                               <span className="font-bold">通用</span> - 所有部门可见
+                             <label htmlFor="select-all-departments" className="text-sm text-gray-700">
+                               <span className="font-bold">全选</span> - 所有部门可见
                              </label>
                            </div>
                            <div className="grid grid-cols-2 gap-3">
-                             {['财务部', '场地运营部', '多元化经营部', '副总经理室', '人事行政部', '市场部', '文娱商务活动部', '舞台技术部', '香港', '雅辰-总经理室', '演艺节目部', '业务发展及合约部', '资产管理部', '资产管理部-工程', '总经理室'].map(dept => (
+                             {ALL_DEPARTMENTS.map(dept => (
                                <div key={dept} className="flex items-center gap-3">
-                                 <input 
-                                   type="checkbox" 
-                                   id={`dept-${dept}`} 
-                                   checked={targetDepartments.includes(dept)} 
+                                 <input
+                                   type="checkbox"
+                                   id={`dept-${dept}`}
+                                   checked={targetDepartments.includes(dept)}
                                    onChange={(e) => {
                                      if (e.target.checked) {
                                        setTargetDepartments([...targetDepartments, dept]);
@@ -887,18 +919,13 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                            </div>
                        </div>
 
-                       {/* Toggle for Exam */}
-                       <div className="flex items-center justify-between bg-blue-50 p-4 rounded-xl border border-blue-100 cursor-pointer hover:bg-blue-100 transition-colors"
-                            onClick={() => setIncludeExam(!includeExam)}>
-                          <div>
-                              <h4 className="font-bold text-gray-800">发布配套考试</h4>
-                              <p className="text-xs text-gray-500">学员学完后需参加测试</p>
-                          </div>
-                          <div 
-                             className={`w-12 h-6 rounded-full p-1 transition-colors ${includeExam ? 'bg-primary' : 'bg-gray-300'}`}
-                          >
-                              <div className={`w-4 h-4 bg-white rounded-full shadow-sm transform transition-transform ${includeExam ? 'translate-x-6' : 'translate-x-0'}`}></div>
-                          </div>
+                       {/* Toggle for Exam - Hidden per requirement */}
+                       <div className="hidden">
+                         <input 
+                           type="checkbox" 
+                           checked={includeExam}
+                           onChange={() => setIncludeExam(!includeExam)}
+                         />
                        </div>
                     </div>
                  </div>
@@ -913,23 +940,144 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                          <i className="far fa-save mr-2"></i> {isProcessing ? '保存中...' : '存草稿'}
                      </button>
 
-                     <button 
-                        onClick={() => includeExam ? setCurrentStep('exam') : handleFinalize('published')}
-                        disabled={isProcessing || !courseTitle}
-                        className={`flex-[2] py-4 rounded-xl font-bold text-lg shadow-lg transition-all flex items-center justify-center gap-2 ${
-                            isProcessing || !courseTitle
-                            ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                            : 'bg-primary hover:bg-blue-600 text-white hover:-translate-y-1 shadow-blue-500/30'
-                        }`}
-                     >
-                        {isProcessing ? <i className="fas fa-circle-notch fa-spin"></i> : <i className="fas fa-arrow-right"></i>}
-                        {includeExam ? '下一步：配置考试' : '确认发布'}
-                     </button>
+                     {/* Check if current user is admin or course owner */}
+                     {currentUser?.role === 'ENTERPRISE_ADMIN' || currentUser?.role === 'ADMIN' ? (
+                         <button 
+                            onClick={() => handleFinalize('published')}
+                            disabled={isProcessing || !courseTitle}
+                            className={`flex-[2] py-4 rounded-xl font-bold text-lg shadow-lg transition-all flex items-center justify-center gap-2 ${isProcessing || !courseTitle
+                                ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                                : 'bg-primary hover:bg-blue-600 text-white hover:-translate-y-1 shadow-blue-500/30'}`}
+                         >
+                            {isProcessing ? <i className="fas fa-circle-notch fa-spin"></i> : <i className="fas fa-arrow-right"></i>}
+                            确认发布
+                         </button>
+                     ) : (
+                         <button 
+                            onClick={() => handleFinalize('processing')}
+                            disabled={isProcessing || !courseTitle}
+                            className={`flex-[2] py-4 rounded-xl font-bold text-lg shadow-lg transition-all flex items-center justify-center gap-2 ${isProcessing || !courseTitle
+                                ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                                : 'bg-primary hover:bg-blue-600 text-white hover:-translate-y-1 shadow-blue-500/30'}`}
+                         >
+                            {isProcessing ? <i className="fas fa-circle-notch fa-spin"></i> : <i className="fas fa-arrow-right"></i>}
+                            提交审批
+                         </button>
+                     )}
                  </div>
               </div>
            </div>
         </div>
       );
+  }
+
+  // --- Render: Basic Info Step ---  
+  if (currentStep === 'basic') {
+    return (
+        <div className="flex flex-col h-full animate-fade-in max-w-5xl mx-auto py-10">
+            <div className="mb-8 text-center">
+                <h1 className="text-3xl font-bold text-gray-800">课程资源发布</h1>
+                <p className="text-gray-500 mt-2">为您的课程命名，以便更好地组织和管理</p>
+            </div>
+
+            <div className="flex-1 flex flex-col items-center justify-center">
+                <div className="w-full max-w-2xl bg-white rounded-3xl border border-gray-200 p-12 shadow-sm">
+                    <div className="space-y-8">
+                        {/* Selected Files List */}
+                        {selectedFiles.length > 0 && (
+                            <div className="bg-gray-50 rounded-2xl p-4 border border-gray-100">
+                                <h3 className="text-lg font-bold text-gray-800 mb-3 flex items-center gap-2">
+                                    <i className="fas fa-file-alt text-primary"></i> 已选择的文件 ({selectedFiles.length})
+                                </h3>
+                                <div className="space-y-2 max-h-40 overflow-y-auto">
+                                    {selectedFiles.map((file, index) => (
+                                        <div key={index} className="flex items-center justify-between bg-white p-3 rounded-xl border border-gray-200">
+                                            <div className="flex items-center gap-3">
+                                                <div className="w-10 h-10 bg-blue-50 rounded-lg flex items-center justify-center">
+                                                    <i className="fas fa-file text-primary"></i>
+                                                </div>
+                                                <div>
+                                                    <p className="font-medium text-gray-800 text-sm truncate max-w-xs">{file.name}</p>
+                                                    <p className="text-xs text-gray-500">{formatBytes(file.size)}</p>
+                                                </div>
+                                            </div>
+                                            <button 
+                                                onClick={() => removeSelectedFile(index)}
+                                                className="text-red-500 hover:text-red-700"
+                                            >
+                                                <i className="fas fa-trash"></i>
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Uploaded Files List */}
+                        {uploadedFiles.length > 0 && (
+                            <div className="bg-green-50 rounded-2xl p-4 border border-green-100">
+                                <h3 className="text-lg font-bold text-gray-800 mb-3 flex items-center gap-2">
+                                    <i className="fas fa-check-circle text-green-500"></i> 已上传的文件 ({uploadedFiles.length})
+                                </h3>
+                                <div className="space-y-2 max-h-40 overflow-y-auto">
+                                    {uploadedFiles.map((file, index) => (
+                                        <div key={index} className="flex items-center justify-between bg-white p-3 rounded-xl border border-green-200">
+                                            <div className="flex items-center gap-3">
+                                                <div className="w-10 h-10 bg-green-50 rounded-lg flex items-center justify-center">
+                                                    <i className="fas fa-file-check text-green-500"></i>
+                                                </div>
+                                                <div>
+                                                    <p className="font-medium text-gray-800 text-sm truncate max-w-xs">{file.name}</p>
+                                                </div>
+                                            </div>
+                                            <button 
+                                                onClick={() => removeUploadedFile(index)}
+                                                className="text-red-500 hover:text-red-700"
+                                            >
+                                                <i className="fas fa-trash"></i>
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Course Name Input */}
+                        <div>
+                            <label className="block text-sm font-bold text-gray-700 mb-3">课程名称</label>
+                            <input 
+                                type="text" 
+                                value={courseTitle}
+                                onChange={(e) => setCourseTitle(e.target.value)}
+                                placeholder="请输入课程名称"
+                                className="w-full px-6 py-4 text-lg border-2 border-gray-300 rounded-2xl focus:ring-4 focus:ring-primary/20 focus:border-primary outline-none transition-all"
+                            />
+                            <p className="text-xs text-gray-500 mt-2">课程名称将用于创建对应的知识库文件夹</p>
+                        </div>
+
+                        {/* Action Buttons */}
+                        <div className="flex gap-4 pt-4">
+                            <button
+                                onClick={() => setCurrentStep('upload')}
+                                className="flex-1 py-4 bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 rounded-xl font-bold shadow-sm transition-all"
+                            >
+                                <i className="fas fa-arrow-left mr-2"></i> 返回上传文件
+                            </button>
+
+                            <button 
+                                onClick={uploadSelectedFiles}
+                                disabled={isUploading || selectedFiles.length === 0 || !courseTitle}
+                                className={`flex-1 py-4 rounded-xl font-bold shadow-lg transition-all flex items-center justify-center gap-2 ${isUploading || selectedFiles.length === 0 || !courseTitle ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-primary hover:bg-blue-600 text-white hover:-translate-y-1 shadow-blue-500/30'}`}
+                            >
+                                {isUploading ? <i className="fas fa-circle-notch fa-spin"></i> : <i className="fas fa-upload"></i>}
+                                {isUploading ? '上传中...' : '提交并进入详情'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
   }
 
   // --- Render: Exam Configuration Step ---
@@ -941,7 +1089,7 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                  <i className="fas fa-arrow-left mr-1"></i> 返回课程信息
               </button>
               <div className="h-4 w-px bg-gray-300 mx-2"></div>
-              <h2 className="text-xl font-bold text-gray-800">2. 配置考试题目</h2>
+              <h2 className="text-xl font-bold text-gray-800">3. 配置考试题目</h2>
            </div>
 
            {/* Loading Overlay */}
@@ -1219,21 +1367,33 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                 </div>
 
                 <div className="flex justify-end pt-4 gap-4">
-                    <button
+                    <button 
                         onClick={() => handleFinalize('draft')}
                         disabled={isProcessing}
                         className="px-6 py-3 bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 rounded-xl font-bold shadow-sm transition-all"
                     >
-                        <i className="far fa-save mr-2"></i> 保存草稿 (含考试)
+                        <i className="far fa-save mr-2"></i> 保存草稿
                     </button>
-                    <button 
-                        onClick={() => handleFinalize('published')}
-                        disabled={isProcessing}
-                        className="px-8 py-3 bg-primary hover:bg-blue-600 text-white rounded-xl font-bold shadow-lg shadow-blue-500/30 transition-all flex items-center gap-2"
-                    >
-                        {isProcessing ? <i className="fas fa-circle-notch fa-spin"></i> : <i className="fas fa-rocket"></i>}
-                        发布课程与考试
-                    </button>
+                    {/* Check if current user is admin */}
+                    {currentUser?.role === 'ENTERPRISE_ADMIN' || currentUser?.role === 'ADMIN' ? (
+                        <button 
+                            onClick={() => handleFinalize('published')}
+                            disabled={isProcessing}
+                            className="px-8 py-3 bg-primary hover:bg-blue-600 text-white rounded-xl font-bold shadow-lg shadow-blue-500/30 transition-all flex items-center gap-2"
+                        >
+                            {isProcessing ? <i className="fas fa-circle-notch fa-spin"></i> : <i className="fas fa-rocket"></i>}
+                            发布课程
+                        </button>
+                    ) : (
+                        <button 
+                            onClick={() => handleFinalize('pending_approval')}
+                            disabled={isProcessing}
+                            className="px-8 py-3 bg-primary hover:bg-blue-600 text-white rounded-xl font-bold shadow-lg shadow-blue-500/30 transition-all flex items-center gap-2"
+                        >
+                            {isProcessing ? <i className="fas fa-circle-notch fa-spin"></i> : <i className="fas fa-paper-plane"></i>}
+                            提交审批
+                        </button>
+                    )}
                 </div>
            </div>
         </div>

@@ -2,7 +2,7 @@
 
 // IP Whitelist for SSO requests
 export const SSO_IP_WHITELIST = [
-  '10.11.107.12', // OA System IP
+  //'10.11.107.12', // OA System IP
   '58.34.190.91',  // New OA System IP from provided code
   'localhost',    // Local testing
   '127.0.0.1'     // Local testing
