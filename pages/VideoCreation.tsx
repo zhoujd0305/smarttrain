@@ -255,7 +255,7 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
         selectedFiles, 
         '0', // 临时courseId，新创建的课程会自动生成UUID
         courseTitle, // 课程名称，用于创建KS子文件夹
-        '4ef03002-f1dc-47f1-bbc7-738226daf0ff', // 父文件夹ID：培训课程
+        '019ce501-95ac-72af-a7f1-5f5f686e5c51', // 父文件夹ID：培训课程
         (progress, uploaded, total) => {
           // 更新整体进度
           const overallProgress = Math.round((uploaded / total) * 100);

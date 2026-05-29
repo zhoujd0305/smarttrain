@@ -2800,7 +2800,6 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                 })() ? (
                   <DocumentSelector
                     ksFolderId={courses[0]?.ksFolderId || ''}
-                    folderName={courses[0]?.title || ''}
                     selectedDocuments={selectedDocuments.map(doc => doc.id)}
                     onSelectionChange={(documentIds, documentDetails) => {
                       // 构建新的选中文档列表，保持原有文档的其他属性

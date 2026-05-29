@@ -24,6 +24,9 @@ router.get('/ks/documents/:documentId', authenticateJWT, checkUserFrozen, FileCo
 // 重新上传KS文档（上传新版本，代理KS2 API，解决前端CORS问题）
 router.post('/ks/documents/:documentId/ingest', authenticateJWT, checkUserFrozen, uploadSingle.single('file'), FileController.reuploadKSDocument);
 
+// 获取KS文档的所有chunks（代理KS2 API，解决前端CORS问题）
+router.get('/ks/documents/:documentId/chunks', authenticateJWT, checkUserFrozen, FileController.getKSDocumentChunks);
+
 // Get all files
 router.get('/', authenticateJWT, checkUserFrozen, FileController.getAllFiles);
 

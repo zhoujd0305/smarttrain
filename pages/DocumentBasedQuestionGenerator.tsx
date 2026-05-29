@@ -58,22 +58,42 @@ const DocumentBasedQuestionGenerator: React.FC = () => {
     fetchFolders();
   }, []);
 
+  // 当前选中的文件夹名称
+  const [selectedFolderName, setSelectedFolderName] = useState<string>('');
+
   const fetchFolders = async () => {
     try {
-      // 这里应该调用 API 获取文件夹列表
-      // 暂时使用模拟数据
-      setFolders([
-        { id: 'a93f350c-e9f0-435d-9c53-41db77dd54e9', name: '培训课程测试' },
-        { id: 'folder2', name: '技术文档' },
-        { id: 'folder3', name: '产品手册' }
-      ]);
-      // 默认选择第一个文件夹
-      if (folders.length > 0) {
-        setKsFolderId(folders[0].id);
+      // 从后端代理获取培训课程文件夹下的所有子文件夹（课程）
+      const trainingCourseId = knowledgeStackService.getTrainingCoursePathPartId();
+      const contents = await knowledgeStackService.listFolderContents(trainingCourseId);
+      const items = contents?.items || [];
+
+      // 筛选出子文件夹（课程）
+      const courseFolders = items
+        .filter((item: any) => item.part_type === 'FOLDER')
+        .map((item: any) => ({
+          id: item.path_part_id,
+          name: item.name,
+          folderId: item.id // metadata_obj_id，用于更高效地获取内容
+        }));
+
+      setFolders(courseFolders);
+
+      // 默认选择第一个文件夹（使用新设置的数组，避免依赖旧state）
+      if (courseFolders.length > 0) {
+        setKsFolderId(courseFolders[0].id);
+        setSelectedFolderName(courseFolders[0].name);
       }
     } catch (error) {
       console.error('Failed to fetch folders:', error);
     }
+  };
+
+  // 处理文件夹选择变化
+  const handleFolderSelect = (folderId: string) => {
+    const folder = folders.find(f => f.id === folderId);
+    setKsFolderId(folderId);
+    setSelectedFolderName(folder?.name || '');
   };
 
   // 处理文档选择变化
@@ -278,7 +298,7 @@ const DocumentBasedQuestionGenerator: React.FC = () => {
                 {folders.map(folder => (
                   <button
                     key={folder.id}
-                    onClick={() => setKsFolderId(folder.id)}
+                    onClick={() => handleFolderSelect(folder.id)}
                     className={`w-full text-left p-2 rounded-md transition-colors ${
                       ksFolderId === folder.id
                         ? 'bg-primary/10 text-primary'
@@ -323,6 +343,7 @@ const DocumentBasedQuestionGenerator: React.FC = () => {
               <section className="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
                 <DocumentSelector
                   ksFolderId={ksFolderId}
+                  folderName={selectedFolderName}
                   selectedDocuments={selectedDocuments}
                   onSelectionChange={handleDocumentSelectionChange}
                   onWeightChange={handleWeightChange}

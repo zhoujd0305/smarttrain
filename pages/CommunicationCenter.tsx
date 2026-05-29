@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { communicationApi, courseApi, examApi, clearRequestCache, reactionApi } from '../services/apiService';
 import { useAuth } from '../src/context/AuthContext';
-import { chatWithTutor } from '../services/deepseekService';
+// import { chatWithTutor } from '../services/deepseekService'; // REMOVED - replaced by KnowledgeStack Widget
 import ReactionButtons from '../src/components/ReactionButtons';
 import SortSelector, { SortOption } from '../src/components/SortSelector';
 
@@ -60,16 +60,8 @@ const CommunicationCenter: React.FC = () => {
   // Categories for suggestion box
   const suggestionCategories = ['BUG', 'COURSE_REQUEST', 'ADMIN', 'OTHER'];
 
-  // AI Interaction states
-  const [messages, setMessages] = useState<{ role: 'user' | 'model'; text: string }[]>([
-    {
-      role: 'model',
-      text: '您好！我是智能培训助手，请问有什么可以帮助您的？'
-    }
-  ]);
-  const [inputText, setInputText] = useState('');
-  const [loading, setLoading] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  // KnowledgeStack Widget ref
+  const ksIframeRef = useRef<HTMLIFrameElement>(null);
 
   // Pending posts states for audit workbench
   const [pendingPosts, setPendingPosts] = useState<CommunicationPost[]>([]);
@@ -604,46 +596,56 @@ const CommunicationCenter: React.FC = () => {
     setRejectReason('');
   };
 
-  // AI Interaction handleSend function
-  const handleSend = async () => {
-    if (!inputText.trim() || loading) return;
-
-    const userMessage = { role: 'user' as const, text: inputText };
-    setMessages(prev => [...prev, userMessage]);
-    setInputText('');
-    setLoading(true);
-
-    try {
-      // Convert message format for AI service
-      const formattedHistory = messages.map(m => ({
-        role: m.role === 'model' ? 'assistant' : m.role,
-        parts: [{ text: m.text }]
-      }));
-      
-      // Call real AI service
-      const aiResponse = await chatWithTutor(inputText, formattedHistory);
-      
-      const aiMessage = {
-        role: 'model' as const,
-        text: aiResponse
-      };
-      setMessages(prev => [...prev, aiMessage]);
-    } catch (error) {
-      console.error('AI response error:', error);
-      const errorMessage = {
-        role: 'model' as const,
-        text: '抱歉，AI服务暂时不可用，请稍后再试。'
-      };
-      setMessages(prev => [...prev, errorMessage]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Scroll to bottom when new message is added
+  // KnowledgeStack Widget: listen for KS_WIDGET_READY from iframe, then send config
+  // 当AI互动Tab激活时，向iframe发送配置
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, loading]);
+    if (activeTab !== 'ai' || !ksIframeRef.current) return;
+
+    const iframe = ksIframeRef.current;
+    let sent = false;
+
+    const sendConfig = () => {
+      if (sent) return;
+      sent = true;
+      if (iframe.contentWindow) {
+        iframe.contentWindow.postMessage({
+          type: 'KS_WIDGET_CONFIG',
+          config: {
+            apiKey: import.meta.env.VITE_KS_WIDGET_API_KEY,
+            apiBaseUrl: import.meta.env.VITE_KS_API_BASE_URL || 'https://ks2.newbund31.com:58000',
+            color: '#c41e3a',
+            allowedOrigins: window.location.origin
+          }
+        }, '*');
+      }
+    };
+
+    // Strategy 1: wait for iframe to tell us it's ready
+    const handleMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'KS_WIDGET_READY') {
+        sendConfig();
+        window.removeEventListener('message', handleMessage);
+      }
+    };
+    window.addEventListener('message', handleMessage);
+
+    // Strategy 2: if iframe already loaded, send immediately
+    const onLoad = () => {
+      sendConfig();
+    };
+    iframe.onload = onLoad;
+
+    // Strategy 3: timeout fallback (2s)
+    const timeoutId = setTimeout(() => {
+      sendConfig();
+    }, 2000);
+
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      iframe.onload = null;
+      clearTimeout(timeoutId);
+    };
+  }, [activeTab]);
 
   // Error states for better UX
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -1150,7 +1152,7 @@ const CommunicationCenter: React.FC = () => {
           )}
 
           {/* Posts Area */}
-          <div className="flex-1 p-4 overflow-y-auto max-h-[calc(100vh-200px)]">
+          <div className={`flex-1 ${activeTab === 'ai' ? '' : 'p-4 overflow-y-auto max-h-[calc(100vh-200px)]'}`}>
             {activeTab === 'home' && (
               // 交流中心首页
               <div>
@@ -1315,76 +1317,22 @@ const CommunicationCenter: React.FC = () => {
             )}
 
             {activeTab === 'ai' && (
-              // AI互动子模块
-              <div className="h-full">
-                <h2 className="text-xl font-semibold mb-4" style={{ color: 'var(--text-primary)' }}>AI互动</h2>
-                <div className="bg-white rounded-xl flex flex-col overflow-hidden max-h-[calc(100vh-250px)] h-[530px]" style={{ boxShadow: 'var(--shadow-sm)', border: '1px solid rgba(196, 30, 58, 0.05)' }}>
-                  {/* Chat Messages with Custom Scrollbar */}
-                  <div className="flex-1 p-6 overflow-y-auto custom-scrollbar">
-                    <div className="space-y-4">
-                      {messages.map((message, index) => (
-                        <div key={index} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                          <div 
-                            className={`max-w-[80%] rounded-lg p-4 ${message.role === 'user' ? 'text-white' : 'text-gray-800'}`}
-                            style={message.role === 'user' ? { background: 'var(--gradient-hero)' } : { backgroundColor: 'var(--bg-tertiary)' }}
-                          >
-                            <p className="whitespace-pre-wrap">{message.text}</p>
-                          </div>
-                        </div>
-                      ))}
-                      {loading && (
-                        <div className="flex justify-start">
-                          <div className="max-w-[80%] rounded-lg p-4 flex items-center" style={{ backgroundColor: 'var(--bg-tertiary)', color: 'var(--text-secondary)' }}>
-                            <div className="animate-spin rounded-full h-4 w-4 border-t-2 border-b-2 mr-2" style={{ borderColor: 'var(--color-primary)' }}></div>
-                            <p>AI正在思考...</p>
-                          </div>
-                        </div>
-                      )}
-                      {/* Empty div to scroll to bottom */}
-                      <div ref={messagesEndRef} />
-                    </div>
+              // 企业知识库助手 - 直接嵌入Chat Widget
+              <div className="h-full flex flex-col" style={{ minHeight: 'calc(100vh - 240px)' }}>
+                <div className="flex items-center justify-between px-5 py-3 border-b flex-shrink-0" style={{ borderColor: 'var(--bg-tertiary)' }}>
+                  <div className="flex items-center gap-2">
+                    <i className="fas fa-robot" style={{ color: '#c41e3a' }}></i>
+                    <h3 className="font-semibold" style={{ color: 'var(--text-primary)' }}>企业知识库助手</h3>
                   </div>
-
-                  {/* Chat Input */}
-                  <div className="p-4 border-t border-gray-100">
-                    <div className="flex gap-3">
-                      <input
-                        type="text"
-                        placeholder="输入您的问题..."
-                        value={inputText}
-                        onChange={(e) => setInputText(e.target.value)}
-                        onKeyPress={(e) => e.key === 'Enter' && handleSend()}
-                        disabled={loading}
-                        className="flex-1 px-4 py-2 border rounded-lg focus:outline-none disabled:opacity-50 transition-all"
-                        style={{ 
-                          borderColor: 'var(--bg-tertiary)', 
-                          backgroundColor: 'var(--bg-primary)',
-                          color: 'var(--text-primary)'
-                        }}
-                        onFocus={(e) => {
-                          e.currentTarget.style.borderColor = 'var(--color-primary-light)';
-                          e.currentTarget.style.backgroundColor = 'white';
-                        }}
-                        onBlur={(e) => {
-                          e.currentTarget.style.borderColor = 'var(--bg-tertiary)';
-                          e.currentTarget.style.backgroundColor = 'var(--bg-primary)';
-                        }}
-                      />
-                      <button
-                        onClick={handleSend}
-                        disabled={loading}
-                        className="px-6 py-2 rounded-full font-medium transition-all disabled:opacity-50 hover:shadow-md"
-                        style={{
-                          background: 'linear-gradient(135deg, #f8f4f4 0%, #fdf8f8 100%)',
-                          color: '#c41e3a',
-                          border: '1px solid #e8d5d5',
-                          boxShadow: '0 2px 8px rgba(196, 30, 58, 0.1)'
-                        }}
-                      >
-                        {loading ? '发送中...' : '发送'}
-                      </button>
-                    </div>
-                  </div>
+                </div>
+                <div className="flex-1 bg-white" style={{ minHeight: 0 }}>
+                  <iframe
+                    ref={ksIframeRef}
+                    src="/ks-widget.html"
+                    className="w-full border-0"
+                    style={{ height: '100%', minHeight: 'calc(100vh - 300px)' }}
+                    title="KnowledgeStack AI 助手"
+                  />
                 </div>
               </div>
             )}

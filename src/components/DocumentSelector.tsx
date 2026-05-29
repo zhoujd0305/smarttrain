@@ -175,7 +175,7 @@ const DocumentSelector: React.FC<DocumentSelectorProps> = ({
             console.log(`  folder_id: ${targetFolder.id}`);
             console.log(`  path_part_id: ${targetFolder.path_part_id}`);
           } else {
-            console.warn(`未找到名为 "${folderName}" 的文件夹，将尝试使用 path_part_id 方式`);
+            console.log(`搜索未返回精确匹配的文件夹，将使用 path_part_id 方式获取内容`);
           }
         } catch (error) {
           console.error('搜索文件夹失败:', error);
@@ -187,10 +187,12 @@ const DocumentSelector: React.FC<DocumentSelectorProps> = ({
 
       // 调用 KnowledgeStack API 获取文件夹内容
       // 如果提供了 folderMetadataId，将直接使用它获取内容（更高效）
+      // 传入 folderName 以优化文件夹查找
       const contents = await knowledgeStackService.listFolderContents(
         ksFolderId,
         'all',
-        folderMetadataId
+        folderMetadataId,
+        folderName
       );
 
       // 处理不同的 API 响应结构

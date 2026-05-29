@@ -58,7 +58,7 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'", 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001', PRODUCTION_DOMAIN],
-      scriptSrc: ["'self'", "'unsafe-inline'", 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001', PRODUCTION_DOMAIN],
+      scriptSrc: ["'self'", "'unsafe-inline'", 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001', PRODUCTION_DOMAIN, 'https://ks2.newbund31.com:58443'],
       styleSrc: ["'self'", "'unsafe-inline'", 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001', 'https://cdnjs.cloudflare.com', PRODUCTION_DOMAIN],
       imgSrc: ["'self'", 'data:', 'https://picsum.photos', 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001', 'https://ui-avatars.com', 'http://localhost:8921', 'https://localhost:8921', PRODUCTION_DOMAIN, 'https://learning.newbund31.com'], // Add production domain to allow loading uploaded thumbnails
       mediaSrc: ["'self'", 'http://localhost:3002', 'https://localhost:3002', 'http://localhost:3001', 'https://localhost:3001', PRODUCTION_DOMAIN], // Allow media files from backend

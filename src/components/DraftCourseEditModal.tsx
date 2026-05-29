@@ -389,7 +389,7 @@ const DraftCourseEditModal: React.FC<DraftCourseEditModalProps> = ({
         selectedFiles, 
         initialData.id || '0', // 使用初始课程ID
         courseTitle, // 课程名称，用于创建KS子文件夹
-        '4ef03002-f1dc-47f1-bbc7-738226daf0ff', // 父文件夹ID：培训课程
+        '019ce501-95ac-72af-a7f1-5f5f686e5c51', // 父文件夹ID：培训课程
         (progress, uploaded, total) => {
           // 更新整体进度
           const overallProgress = Math.round((uploaded / total) * 100);
@@ -485,7 +485,7 @@ const DraftCourseEditModal: React.FC<DraftCourseEditModalProps> = ({
         additionalFiles, 
         initialData.id, // 使用课程ID
         initialData.title, // 课程名称
-        effectiveKsFolderId || '4ef03002-f1dc-47f1-bbc7-738226daf0ff', // 使用已有的KS文件夹ID或默认父文件夹
+        effectiveKsFolderId || '019ce501-95ac-72af-a7f1-5f5f686e5c51', // 使用已有的KS文件夹ID或默认父文件夹
         (progress, uploaded, total) => {
           // 更新整体进度
           const overallProgress = Math.round((uploaded / total) * 100);

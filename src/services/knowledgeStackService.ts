@@ -71,19 +71,24 @@ class KnowledgeStackService {
    * @param folderId 文件夹 ID (path_part_id)
    * @param contentType 内容类型: 'documents', 'folders', 'all'
    * @param folderMetadataId 可选的 folder metadata ID (metadata_obj_id)，如果提供则直接使用
+   * @param folderName 可选的文件夹名称，用于搜索API优化查找
    * @returns 文件夹内容
    */
-  async listFolderContents(folderId: string, contentType: string = 'all', folderMetadataId?: string) {
+  async listFolderContents(folderId: string, contentType: string = 'all', folderMetadataId?: string, folderName?: string) {
     try {
       console.log(`=== KnowledgeStackService.listFolderContents called ===`);
       console.log(`  Folder ID (path_part_id): ${folderId}`);
       console.log(`  Content Type: ${contentType}`);
       console.log(`  Folder Metadata ID: ${folderMetadataId || 'not provided'}`);
+      console.log(`  Folder Name: ${folderName || 'not provided'}`);
 
       // 通过后端代理访问KS2 API
       const params: any = { contentType };
       if (folderMetadataId) {
         params.folderMetadataId = folderMetadataId;
+      }
+      if (folderName) {
+        params.folderName = folderName;
       }
 
       const response = await this.axiosInstance.get(
@@ -125,15 +130,22 @@ class KnowledgeStackService {
 
   /**
    * 获取文档的所有 chunks
-   * 注意：此方法暂时保留，但需要通过后端代理实现
+   * 通过后端代理访问KS2 API，避免前端CORS问题
    * @param documentId 文档 ID
    * @returns 文档的所有 chunks
    */
   async getAllChunksForDocument(documentId: string) {
     try {
-      console.warn('getAllChunksForDocument: 此方法需要后端支持，暂时返回空数组');
-      // TODO: 如果需要，在后端添加相应的代理接口
-      return [];
+      console.log(`=== KnowledgeStackService.getAllChunksForDocument called ===`);
+      console.log(`  Document ID: ${documentId}`);
+
+      // 通过后端代理访问KS2 API
+      const response = await this.axiosInstance.get(
+        `/files/ks/documents/${documentId}/chunks`
+      );
+
+      // 后端返回的数据结构: { message: string, data: KS响应数据 }
+      return response.data.data || [];
     } catch (error) {
       console.error('Error getting chunks for document:', error);
       throw error;

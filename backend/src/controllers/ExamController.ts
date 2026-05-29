@@ -1179,13 +1179,14 @@ export class ExamController {
     
       // Get course-specific folder ID if courseId is provided
       let courseFolderId: string | null = null;
+      let course: any = null;
       if (courseId) {
-        const course = await Course.findByPk(courseId);
+        course = await Course.findByPk(courseId);
         if (course) {
           courseFolderId = course.ksFolderId;
           console.log('Found course folder ID:', courseFolderId);
         }
-        
+
         // Validate that courseFolderId exists for the course
         if (!courseFolderId) {
           clearTimeout(timeout);
@@ -1213,21 +1214,35 @@ export class ExamController {
         ) || [];
         console.log(`Found ${documents.length} documents in folder`);
         console.log(`Documents list:`, JSON.stringify(documents.map((d: any) => ({ id: d.id, name: d.name })), null, 2));
-        
-        // Step 3: 获取每个文档的 chunks
+
+        // Step 3: 逐个获取每个文档的 chunks，每个文档独立 try-catch
+        // 避免一个大文档失败导致整个文件夹的文档都无法获取
         for (const doc of documents) {
-          console.log(`Getting chunks for document: ${doc.name} (${doc.id})`);
-          const docChunks = await knowledgeStackService.getAllChunksForDocument(doc.id);
-          console.log(`  Found ${docChunks.length} chunks for document ${doc.name}`);
-          chunks = chunks.concat(docChunks);
+          try {
+            console.log(`Getting chunks for document: ${doc.name} (${doc.id})`);
+            const docChunks = await knowledgeStackService.getAllChunksForDocument(doc.id);
+            console.log(`  Found ${docChunks.length} chunks for document ${doc.name}`);
+            chunks = chunks.concat(docChunks);
+          } catch (docError: any) {
+            console.error(`  Error getting chunks for document ${doc.name} (${doc.id}):`, docError.message);
+            // 单个文档失败不影响其他文档，继续处理下一个
+          }
         }
-        
+
         console.log(`Total chunks collected: ${chunks.length}`);
+
+        // 如果没有任何chunks获取成功，回退到搜索API
+        if (chunks.length === 0 && documents.length > 0) {
+          throw new Error('No chunks could be retrieved from any document');
+        }
       } catch (error: any) {
         console.error('Error getting chunks from folder:', error.message);
         // 如果获取失败，回退到搜索 API
         console.log('Falling back to search API...');
-        const searchQuery = courseContent || '';
+        // 确保查询词不为空，KS API要求query至少1个字符
+        const fallbackQuery = courseContent || course?.title || '培训';
+        const searchQuery = fallbackQuery.trim().length > 0 ? fallbackQuery.trim() : '培训';
+        console.log(`  Search query: "${searchQuery}"`);
         chunks = await knowledgeStackService.searchChunks(searchQuery, 50, courseFolderId);
       }
       

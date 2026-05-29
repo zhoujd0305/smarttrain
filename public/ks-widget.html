@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>企业知识库助手</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #fdf8f8; }
+    #loading {
+      display: flex; align-items: center; justify-content: center;
+      height: 100%; color: #c41e3a; font-family: 'Noto Sans SC', sans-serif;
+      flex-direction: column;
+      gap: 12px;
+    }
+    #loading .spinner {
+      width: 32px; height: 32px;
+      border: 3px solid rgba(196, 30, 58, 0.15);
+      border-top-color: #c41e3a;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+    #error {
+      display: none;
+      align-items: center; justify-content: center;
+      height: 100%; color: #dc2626; font-family: 'Noto Sans SC', sans-serif;
+      flex-direction: column;
+      gap: 12px; padding: 20px; text-align: center;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div id="loading">
+    <div class="spinner"></div>
+    <span>正在加载 AI 助手...</span>
+  </div>
+  <div id="error">
+    <i class="fas fa-exclamation-circle" style="font-size: 32px;"></i>
+    <span id="errorText">加载失败，请刷新页面重试</span>
+  </div>
+  <script>
+    (function() {
+      var initialized = false;
+      var timeoutId = null;
+
+      function showError(msg) {
+        document.getElementById('loading').style.display = 'none';
+        var errEl = document.getElementById('error');
+        errEl.style.display = 'flex';
+        if (msg) document.getElementById('errorText').textContent = msg;
+      }
+
+      function initWidget(event) {
+        if (initialized) return;
+        if (event.data && event.data.type === 'KS_WIDGET_CONFIG') {
+          initialized = true;
+          if (timeoutId) { clearTimeout(timeoutId); timeoutId = null; }
+          window.removeEventListener('message', initWidget);
+
+          var cfg = event.data.config;
+          if (!cfg || !cfg.apiKey) {
+            showError('配置错误：未收到有效的 API Key');
+            return;
+          }
+
+          var s = document.createElement('script');
+          s.src = 'https://ks2.newbund31.com:58443/widget/v1/loader.js';
+          s.async = true;
+          s.setAttribute('data-api-key', cfg.apiKey);
+          s.setAttribute('data-api-base-url', cfg.apiBaseUrl || 'https://ks2.newbund31.com:58000');
+          s.setAttribute('data-position', 'bottom-right');
+          s.setAttribute('data-color', cfg.color || '#c41e3a');
+          s.setAttribute('data-locale', 'zh');
+          if (cfg.allowedOrigins) {
+            s.setAttribute('data-allowed-origins', cfg.allowedOrigins);
+          }
+
+          s.onerror = function() {
+            showError('Widget 脚本加载失败，请检查网络连接');
+          };
+
+          document.body.appendChild(s);
+          document.getElementById('loading').style.display = 'none';
+        }
+      }
+
+      window.addEventListener('message', initWidget);
+
+      // 5秒超时：如果未收到配置，显示错误
+      timeoutId = setTimeout(function() {
+        if (!initialized) {
+          showError('加载超时：未收到配置信息，请关闭弹窗后重试');
+        }
+      }, 5000);
+
+      // 通知父窗口：iframe 已加载并准备好接收配置
+      if (window.parent !== window) {
+        window.parent.postMessage({ type: 'KS_WIDGET_READY' }, '*');
+      }
+    })();
+  </script>
+</body>
+</html>

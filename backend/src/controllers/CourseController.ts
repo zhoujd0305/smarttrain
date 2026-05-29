@@ -51,23 +51,17 @@ export class CourseController {
         });
       }
       
-      // Create course
-      const course = await Course.create(courseData);
-      
-      // Create KnowledgeStack subfolder with course title
-      // Always create a new folder for each course to ensure it exists
-      console.log(`Creating KnowledgeStack folder for course: ${course.title}`);
-      const finalKsFolderId = await knowledgeStackService.createSubfolder(course.title);
+      // Create KnowledgeStack subfolder with course title first
+      // to avoid creating a course record with an invalid ksFolderId
+      console.log(`Creating KnowledgeStack folder for course: ${courseData.title}`);
+      const finalKsFolderId = await knowledgeStackService.createSubfolder(courseData.title);
       console.log(`KnowledgeStack folder creation result: ${finalKsFolderId}`);
-      
-      if (finalKsFolderId) {
-        course.ksFolderId = finalKsFolderId;
-        await course.save();
-      } else {
-        // Ensure ksFolderId is null if no folder was created, not empty string
-        course.ksFolderId = null;
-        await course.save();
-      }
+
+      // Create course with validated KS folder ID
+      const course = await Course.create({
+        ...courseData,
+        ksFolderId: finalKsFolderId || null
+      });
       
       // If fileIds are provided, process files
       if (fileIds && Array.isArray(fileIds) && fileIds.length > 0) {
@@ -999,7 +993,16 @@ export class CourseController {
         // 优化：优先使用课程已有的KS文件夹ID，避免重复创建
         let finalKsFolderId: string | null = course.ksFolderId;
 
-        // 只有在课程没有KS文件夹ID时，才创建新的文件夹
+        // 验证已有KS文件夹ID是否仍然有效（防止脏数据导致无法创建新文件夹）
+        if (finalKsFolderId) {
+          const isValid = await knowledgeStackService.folderExists(finalKsFolderId);
+          if (!isValid) {
+            console.log(`Existing KS folder ID ${finalKsFolderId} is invalid, will create new folder`);
+            finalKsFolderId = null;
+          }
+        }
+
+        // 只有在课程没有有效的KS文件夹ID时，才创建新的文件夹
         if (!finalKsFolderId) {
           console.log(`Course has no existing KS folder, creating new folder for course: ${course.title}`);
           finalKsFolderId = await knowledgeStackService.createSubfolder(course.title);

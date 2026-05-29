@@ -56,7 +56,7 @@ const FileController = {
       let { originalname, mimetype, size, filename } = req.file;
       // Fix Chinese filename encoding issue
       originalname = Buffer.from(originalname, 'latin1').toString('utf-8');
-      const { courseId, courseName, parentFolderId = 'a93f350c-e9f0-435d-9c53-41db77dd54e9', resourceType, uploadType = 'general' } = req.body;
+      const { courseId, courseName, parentFolderId = '019ce501-95ac-72af-a7f1-5f5f686e5c51', resourceType, uploadType = 'general' } = req.body;
       
       // UUID正则表达式验证
       const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -263,7 +263,7 @@ const FileController = {
       }
 
       // 2. 获取请求参数
-      const { courseId, courseName, parentFolderId = 'a93f350c-e9f0-435d-9c53-41db77dd54e9', resourceType = 'main', uploadType = 'general' } = req.body;
+      const { courseId, courseName, parentFolderId = '019ce501-95ac-72af-a7f1-5f5f686e5c51', resourceType = 'main', uploadType = 'general' } = req.body;
       
       // 3. 验证必要参数
       if (!courseName) {
@@ -278,13 +278,19 @@ const FileController = {
       let ksFolderId: string | null = null;
 
       // 检查传入的 parentFolderId 是否是有效的课程文件夹ID（通过正则判断UUID格式）
-      // 如果是，说明前端已经传入了已有的KS文件夹ID，直接使用，避免重复创建
+      // 如果是，说明前端已经传入了已有的KS文件夹ID，先验证其存在性再使用
       if (parentFolderId && uuidRegex.test(parentFolderId)) {
         // 验证这个ID是否是课程文件夹（不是根文件夹）
         const trainingCoursePathPartId = knowledgeStackService.getTrainingCoursePathPartId();
         if (parentFolderId !== trainingCoursePathPartId) {
-          console.log(`Using existing KS folder ID from parentFolderId: ${parentFolderId}`);
-          ksFolderId = parentFolderId;
+          // 验证该ID是否真实存在于KS中
+          const exists = await knowledgeStackService.folderExists(parentFolderId);
+          if (exists) {
+            console.log(`Using existing KS folder ID from parentFolderId: ${parentFolderId}`);
+            ksFolderId = parentFolderId;
+          } else {
+            console.log(`parentFolderId ${parentFolderId} does not exist in KS, will create new subfolder`);
+          }
         }
       }
 
@@ -511,7 +517,7 @@ const FileController = {
   getKSFolderContents: async (req: AuthRequest, res: Response) => {
     try {
       const { folderId } = req.params;
-      const { folderMetadataId } = req.query;
+      const { folderMetadataId, folderName } = req.query;
 
       if (!folderId) {
         return res.status(400).json({ message: 'folderId is required' });
@@ -520,13 +526,15 @@ const FileController = {
       console.log(`=== Proxying KS folder contents request ===`);
       console.log(`  Path Part ID: ${folderId}`);
       console.log(`  Folder Metadata ID (optional): ${folderMetadataId || 'not provided'}`);
+      console.log(`  Folder Name (optional): ${folderName || 'not provided'}`);
 
       // 调用KS服务获取文件夹内容
       // 如果提供了 folderMetadataId，直接使用它获取内容（更高效）
-      // 否则使用 path_part_id 进行查找
+      // 否则使用 path_part_id 进行查找，传入 folderName 以优化查找
       const contents = await knowledgeStackService.listFolderContents(
         folderId,
-        folderMetadataId as string | undefined
+        folderMetadataId as string | undefined,
+        folderName as string | undefined
       );
 
       console.log(`  KS API Response:`, JSON.stringify(contents, null, 2));
@@ -616,6 +624,36 @@ const FileController = {
       console.error('Error reuploading KS document:', error);
       res.status(500).json({
         message: 'Failed to reupload document',
+        error: error.message
+      });
+    }
+  },
+
+  // 获取KS文档的所有chunks（代理KS2 API，解决前端CORS问题）
+  getKSDocumentChunks: async (req: AuthRequest, res: Response) => {
+    try {
+      const { documentId } = req.params;
+
+      if (!documentId) {
+        return res.status(400).json({ message: 'documentId is required' });
+      }
+
+      console.log(`=== Proxying KS document chunks request ===`);
+      console.log(`  Document ID: ${documentId}`);
+
+      // 调用KS服务获取文档的所有chunks
+      const chunks = await knowledgeStackService.getAllChunksForDocument(documentId);
+
+      console.log(`  Retrieved ${chunks.length} chunks for document ${documentId}`);
+
+      res.status(200).json({
+        message: 'Document chunks retrieved successfully',
+        data: chunks
+      });
+    } catch (error: any) {
+      console.error('Error getting KS document chunks:', error);
+      res.status(500).json({
+        message: 'Failed to get document chunks',
         error: error.message
       });
     }

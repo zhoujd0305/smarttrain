@@ -1,13 +1,13 @@
 import axios from 'axios';
 import FormData from 'form-data';
 
-// 新KS服务配置 (Knowledge Stack API)
-const NEW_KS_BASE_URL = "https://ks2.newbund31.com:58000";
-const API_KEY = "sk-user-23afc3391038e0e68abeb4ee776df2c044f81c053164160988427c64c071e1fb";
+// 新KS服务配置 (Knowledge Stack API) - 优先从环境变量读取
+const NEW_KS_BASE_URL = process.env.KS_BASE_URL || "https://ks2.newbund31.com:58000";
+const API_KEY = process.env.KS_API_KEY || "sk-user-47cfd58e7f7eebf5d2a825c200a5028852b9ec24cf4c08622f9433d85f7dc130";
 
 // 目标文件夹配置
 // 培训课程文件夹的 path_part_id - 所有课程文件夹将创建在此文件夹下
-const TRAINING_COURSE_PATH_PART_ID = "019ce501-95ac-72af-a7f1-5f5f686e5c51";
+const TRAINING_COURSE_PATH_PART_ID = process.env.KS_TRAINING_COURSE_PATH_PART_ID || "019ce501-95ac-72af-a7f1-5f5f686e5c51";
 
 class KnowledgeStackService {
   private axiosInstance: any;
@@ -363,24 +363,64 @@ class KnowledgeStackService {
   /**
    * Get folder ID by path_part_id
    * 通过 path_part_id 获取 folder_id
-   * 策略：通过父文件夹的内容查找子文件夹
+   * 策略：优先使用搜索API，失败时回退到遍历查找
    * @param pathPartId Path Part ID
-   * @param parentFolderId 父文件夹的 folder_id（可选，如果不提供则从根文件夹开始查找）
+   * @param parentFolderId 父文件夹的 folder_id（可选，如果不提供则使用搜索API）
+   * @param folderName 文件夹名称（可选，如果提供则使用搜索API进行精确查找）
    * @returns Folder ID or null
    */
-  async getFolderIdByPathPartId(pathPartId: string, parentFolderId?: string): Promise<string | null> {
+  async getFolderIdByPathPartId(pathPartId: string, parentFolderId?: string, folderName?: string): Promise<string | null> {
     try {
       console.log(`=== KnowledgeStackService.getFolderIdByPathPartId called ===`);
       console.log(`  Path Part ID: ${pathPartId}`);
-      console.log(`  Parent Folder ID: ${parentFolderId || '(使用搜索API)'}`);
+      console.log(`  Parent Folder ID: ${parentFolderId || '(未提供)'}`);
+      console.log(`  Folder Name: ${folderName || '(未提供)'}`);
 
-      // 注意：搜索 API 只支持 name_like 参数，不支持 path_part_id 参数
-      // 如果需要使用搜索 API，需要先知道文件夹名称
-      // 这里我们使用传统的遍历方法
+      // 方法1: 如果提供了文件夹名称，优先使用搜索API进行查找
+      if (folderName && folderName.trim() !== '') {
+        console.log(`  Trying to find folder using search API with name: ${folderName}`);
+        try {
+          const searchResults = await this.axiosInstance.get('/v1/folders/search', {
+            params: {
+              name_like: folderName,
+              part_type: 'FOLDER',
+              limit: 20
+            }
+          });
+
+          if (searchResults.data && Array.isArray(searchResults.data.items)) {
+            // 优先查找精确匹配的文件夹
+            const exactMatch = searchResults.data.items.find(
+              (item: any) => item.path_part_id === pathPartId && item.name === folderName
+            );
+
+            if (exactMatch && exactMatch.id) {
+              console.log(`  Found exact match folder ID using search API: ${exactMatch.id}`);
+              return exactMatch.id;
+            }
+
+            // 如果没有精确匹配，查找 path_part_id 匹配的
+            const pathMatch = searchResults.data.items.find(
+              (item: any) => item.path_part_id === pathPartId
+            );
+
+            if (pathMatch && pathMatch.id) {
+              console.log(`  Found path match folder ID using search API: ${pathMatch.id}`);
+              return pathMatch.id;
+            }
+          }
+          console.log(`  Search API did not find matching folder, falling back to traversal`);
+        } catch (searchError: any) {
+          console.warn(`  Search API failed: ${searchError.message}, falling back to traversal`);
+        }
+      }
 
       // 方法2: 如果提供了父文件夹ID，直接从父文件夹内容中查找
       if (parentFolderId) {
-        const response = await this.axiosInstance.get(`/v1/folders/${parentFolderId}/contents`);
+        console.log(`  Trying to find folder in parent folder: ${parentFolderId}`);
+        const response = await this.axiosInstance.get(`/v1/folders/${parentFolderId}/contents`, {
+          params: { limit: 100 }
+        });
 
         if (response.data && Array.isArray(response.data.items)) {
           const folder = response.data.items.find(
@@ -396,7 +436,9 @@ class KnowledgeStackService {
 
       // 方法3: 如果没有提供父文件夹ID或没找到，尝试从根文件夹开始查找
       console.log(`  Trying root folder traversal...`);
-      const rootResponse = await this.axiosInstance.get('/v1/folders');
+      const rootResponse = await this.axiosInstance.get('/v1/folders', {
+        params: { limit: 100 }
+      });
 
       if (rootResponse.data && Array.isArray(rootResponse.data.items)) {
         // 在根文件夹中查找
@@ -431,7 +473,9 @@ class KnowledgeStackService {
    */
   private async searchFolderInContents(folderId: string, targetPathPartId: string): Promise<string | null> {
     try {
-      const response = await this.axiosInstance.get(`/v1/folders/${folderId}/contents`);
+      const response = await this.axiosInstance.get(`/v1/folders/${folderId}/contents`, {
+        params: { limit: 100 }
+      });
 
       if (response.data && Array.isArray(response.data.items)) {
         // 在当前文件夹中查找
@@ -510,7 +554,10 @@ class KnowledgeStackService {
       console.log(`  Folder ID: ${folderId}`);
 
       const response = await this.axiosInstance.get(
-        `/v1/folders/${folderId}/contents`
+        `/v1/folders/${folderId}/contents`,
+        {
+          params: { limit: 100 }
+        }
       );
 
       console.log(`  API Response Status: ${response.status}`);
@@ -533,13 +580,15 @@ class KnowledgeStackService {
    * 新版API: 使用 /v1/folders/{folder_id}/contents
    * @param pathPartId Path Part ID (数据库中存储的 ksFolderId)
    * @param folderId Optional Folder ID (metadata_obj_id)，如果提供则直接使用
+   * @param folderName Optional Folder Name，如果提供则使用搜索API辅助查找
    * @returns Object with items array
    */
-  async listFolderContents(pathPartId: string, folderId?: string): Promise<any> {
+  async listFolderContents(pathPartId: string, folderId?: string, folderName?: string): Promise<any> {
     try {
       console.log(`=== KnowledgeStackService.listFolderContents called ===`);
       console.log(`  Path Part ID: ${pathPartId}`);
       console.log(`  Folder ID (provided): ${folderId || '(未提供)'}`);
+      console.log(`  Folder Name (provided): ${folderName || '(未提供)'}`);
 
       // 如果提供了 folder_id，直接使用它
       if (folderId) {
@@ -547,8 +596,8 @@ class KnowledgeStackService {
         return await this.listFolderContentsById(folderId);
       }
 
-      // 步骤1: 通过 path_part_id 获取 folder_id
-      const resolvedFolderId = await this.getFolderIdByPathPartId(pathPartId);
+      // 步骤1: 通过 path_part_id 获取 folder_id，传入 folderName 以优化查找
+      const resolvedFolderId = await this.getFolderIdByPathPartId(pathPartId, undefined, folderName);
 
       if (!resolvedFolderId) {
         console.error(`  Could not find folder_id for path_part_id: ${pathPartId}`);
@@ -658,27 +707,36 @@ class KnowledgeStackService {
         return [];
       }
 
-      // Step 3: 使用 /v1/chunks/bulk 获取所有chunk详情
-      console.log(`  Step 3: Getting chunk details via bulk API...`);
-      
-      // API限制最多200个IDs，如果超过需要分批处理
-      // 使用 axios params 传递数组参数，axios 会自动处理为 ?chunk_ids=id1&chunk_ids=id2 格式
-      const bulkResponse = await this.axiosInstance.get(
-        '/v1/chunks/bulk',
-        {
-          params: {
-            chunk_ids: chunkIds.slice(0, 200) // 限制最多200个
-          }
-        }
-      );
+      // Step 3: 使用 /v1/chunks/bulk 分批获取所有chunk详情
+      console.log(`  Step 3: Getting chunk details via bulk API (batched)...`);
 
-      if (Array.isArray(bulkResponse.data)) {
-        console.log(`  Successfully retrieved ${bulkResponse.data.length} chunks`);
-        return bulkResponse.data;
-      } else {
-        console.warn(`  Unexpected bulk response format`);
-        return [];
+      // 每批最多50个，避免URL过长导致Nginx 414错误
+      const BATCH_SIZE = 50;
+      const allChunks: any[] = [];
+
+      for (let i = 0; i < chunkIds.length; i += BATCH_SIZE) {
+        const batch = chunkIds.slice(i, i + BATCH_SIZE);
+        console.log(`  Fetching batch ${Math.floor(i / BATCH_SIZE) + 1}/${Math.ceil(chunkIds.length / BATCH_SIZE)} (${batch.length} chunks)`);
+
+        const bulkResponse = await this.axiosInstance.get(
+          '/v1/chunks/bulk',
+          {
+            params: {
+              chunk_ids: batch
+            }
+          }
+        );
+
+        if (Array.isArray(bulkResponse.data)) {
+          allChunks.push(...bulkResponse.data);
+          console.log(`    Batch retrieved: ${bulkResponse.data.length} chunks`);
+        } else {
+          console.warn(`    Unexpected bulk response format for batch ${Math.floor(i / BATCH_SIZE) + 1}`);
+        }
       }
+
+      console.log(`  Total chunks retrieved: ${allChunks.length} / ${chunkIds.length}`);
+      return allChunks;
 
     } catch (error: any) {
       console.error(`=== Error in KnowledgeStackService.getAllChunksForDocument ===`);
@@ -809,6 +867,22 @@ class KnowledgeStackService {
         console.error('  Response data:', JSON.stringify(error.response.data, null, 2));
       }
       throw error;
+    }
+  }
+
+  /**
+   * Check if a folder exists in KnowledgeStack by its path_part_id
+   * Uses getFolderIdByPathPartId to resolve and verify existence
+   * @param pathPartId Path Part ID to check
+   * @returns true if folder exists, false otherwise
+   */
+  async folderExists(pathPartId: string): Promise<boolean> {
+    try {
+      const folderId = await this.getFolderIdByPathPartId(pathPartId);
+      return !!folderId;
+    } catch (error: any) {
+      console.warn(`Error checking folder existence for ${pathPartId}:`, error.message);
+      return false;
     }
   }
 

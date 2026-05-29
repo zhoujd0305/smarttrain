@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import VideoCreation from './pages/VideoCreation';
 import CourseLearning from './pages/CourseLearning';
 import ExamCenter from './pages/ExamCenter';
-import AIInteraction from './pages/AIInteraction';
+// import AIInteraction from './pages/AIInteraction'; // REMOVED - replaced by KnowledgeStack Widget
 import AdminCenter from './pages/AdminCenter';
 import PersonalCenter from './pages/PersonalCenter';
 // import MyTasks from './pages/MyTasks'; // HIDDEN

@@ -18,6 +18,7 @@ class File extends Model {
   public duration!: number;
   public isDownloadable!: boolean;
   public ksDocumentId!: string | null;
+  public ksFolderId!: string | null;
   public readonly createdAt!: Date;
   public readonly updatedAt!: Date;
 }
@@ -104,6 +105,11 @@ File.init(
       type: DataTypes.STRING(255),
       allowNull: true,
       field: 'ks_document_id'
+    },
+    ksFolderId: {
+      type: DataTypes.STRING(255),
+      allowNull: true,
+      field: 'ks_folder_id'
     },
   },
   {
