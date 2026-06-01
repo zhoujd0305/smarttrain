@@ -28,6 +28,7 @@ import systemLogRoutes from './routes/systemLogRoutes';
 import examAnalysisReportRoutes from './routes/examAnalysisReportRoutes';
 import siteAnalysisReportRoutes from './routes/siteAnalysisReportRoutes';
 import siteDataDashboardRoutes from './routes/siteDataDashboardRoutes';
+import presenceRoutes from './routes/presenceRoutes';
 import { initializeData } from './utils/initializeData';
 import { setupCronJobs } from './utils/cronJobs';
 
@@ -128,6 +129,7 @@ app.use('/api/system-logs', systemLogRoutes);
 app.use('/api/exam-analysis-reports', examAnalysisReportRoutes);
 app.use('/api/site-analysis-reports', siteAnalysisReportRoutes);
 app.use('/api/site-data-dashboard', siteDataDashboardRoutes);
+app.use('/api/presence', presenceRoutes);
 
 // Error handling middleware
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
@@ -152,6 +154,10 @@ const startServer = async () => {
     
     // Setup cron jobs for automated tasks
     setupCronJobs();
+
+    // Start presence guard scheduler
+    const { startPresenceScheduler } = await import('./utils/presenceScheduler');
+    startPresenceScheduler();
 
     // Start HTTPS server only
     const HTTPS_PORT = parseInt(process.env.HTTPS_PORT || '8921', 10);

@@ -22,6 +22,7 @@ class Course extends Model {
   public sortOrder!: number; // 课程排序顺序
   public isPinned!: boolean; // 是否置顶
   public ownerId!: string | null; // 课程所有者ID
+  public presenceConfig!: any; // 在席检测策略配置
   public readonly createdAt!: Date;
   public readonly updatedAt!: Date;
 
@@ -121,6 +122,13 @@ Course.init(
       defaultValue: false,
       field: 'is_pinned',
       comment: '是否置顶，置顶课程会显示在最前面',
+    },
+    presenceConfig: {
+      type: DataTypes.JSONB,
+      allowNull: true,
+      defaultValue: null,
+      field: 'presence_config',
+      comment: '在席检测策略配置',
     },
   },
   {

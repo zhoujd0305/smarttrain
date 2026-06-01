@@ -5,6 +5,7 @@ import './src/index.css';
 import { AuthProvider } from './src/context/AuthContext';
 import { NotificationProvider } from './src/context/NotificationContext';
 import { TaskProvider } from './src/context/TaskContext';
+import { StudyGuardProvider } from './src/modules/study-guard/StudyGuardProvider';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
 import { zhCN } from 'date-fns/locale';
@@ -21,7 +22,9 @@ root.render(
       <NotificationProvider>
         <AuthProvider>
           <TaskProvider>
-            <App />
+            <StudyGuardProvider>
+              <App />
+            </StudyGuardProvider>
           </TaskProvider>
         </AuthProvider>
       </NotificationProvider>

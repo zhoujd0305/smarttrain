@@ -147,6 +147,11 @@ const testConnection = async () => {
     const { default: NotificationDedup } = await import('./NotificationDedup');
     const { default: Announcement } = await import('./Announcement');
     const { default: UserNotificationSettings } = await import('./UserNotificationSettings');
+    const { default: PresenceCheckTask } = await import('./PresenceCheckTask');
+    const { default: PresenceCheckStageResult } = await import('./PresenceCheckStageResult');
+    const { default: PresenceEvidence } = await import('./PresenceEvidence');
+    const { default: ConsentRecord } = await import('./ConsentRecord');
+    const { default: StudyTimeSegment } = await import('./StudyTimeSegment');
 
     interface ModelWithAssociate {
       associate?: (models: Record<string, any>) => void;
@@ -171,7 +176,12 @@ const testConnection = async () => {
       Notification,
       NotificationDedup,
       Announcement,
-      UserNotificationSettings
+      UserNotificationSettings,
+      PresenceCheckTask,
+      PresenceCheckStageResult,
+      PresenceEvidence,
+      ConsentRecord,
+      StudyTimeSegment
     };
 
     Object.values(models).forEach(model => {
@@ -232,3 +242,8 @@ export { default as Notification } from './Notification';
 export { default as NotificationDedup } from './NotificationDedup';
 export { default as Announcement } from './Announcement';
 export { default as UserNotificationSettings } from './UserNotificationSettings';
+export { default as PresenceCheckTask } from './PresenceCheckTask';
+export { default as PresenceCheckStageResult } from './PresenceCheckStageResult';
+export { default as PresenceEvidence } from './PresenceEvidence';
+export { default as ConsentRecord } from './ConsentRecord';
+export { default as StudyTimeSegment } from './StudyTimeSegment';

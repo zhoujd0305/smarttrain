@@ -162,3 +162,120 @@ export interface QuestionBank {
   createdBy: string;
   questions?: Question[];
 }
+
+// --- Study Presence Guard Types ---
+
+export interface PresenceGuardConfig {
+  enabled: boolean;
+  l1?: {
+    checkMinIntervalSec: number;
+    checkMaxIntervalSec: number;
+    sampleFrames: number;
+    passThreshold: number;
+  };
+  l2?: {
+    enabled: boolean;
+    timeoutSec: number;
+    minValidFrames: number;
+  };
+  l3?: {
+    enabled: boolean;
+    model: string;
+  };
+}
+
+export interface CheckTask {
+  id: string;
+  sessionId: string;
+  userId: string;
+  courseId: string;
+  status: string;
+  currentStage: string;
+  triggerReason: string;
+  serverNonce: string;
+  idempotencyKey: string;
+  deadlineAt: string;
+  expiredAt: string | null;
+  retryCount: number;
+  anomalyLevel: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StageResultReport {
+  sessionId: string;
+  checkId: string;
+  stage: 'L1_LOCAL_PASSIVE' | 'L2_ACTIVE_LOCAL';
+  status: 'passed' | 'failed';
+  faceDetected: boolean;
+  faceCount: number;
+  confidence: number;
+  faceAreaRatio: number;
+  validFrames: number;
+  totalFrames: number;
+  serverNonce: string;
+  clientResultId: string;
+  detectorVersion: string;
+  capturedAtClient: number;
+  browser?: string;
+}
+
+export interface CheckDecision {
+  decision: 'continue' | 'pause' | 'retry';
+  nextCheckAt?: number;
+  serverTime: number;
+}
+
+export interface PresenceReviewResult {
+  presence: 'present' | 'absent' | 'uncertain';
+  confidence: number;
+  reasons: string[];
+}
+
+export interface LearningReport {
+  courseId: string;
+  userId: string;
+  totalDuration: number;
+  effectiveDuration: number;
+  pauseDuration: number;
+  checkCount: number;
+  passCount: number;
+  failCount: number;
+  anomalyCount: number;
+  riskLevel: 'low' | 'medium' | 'high';
+  sessions: Array<{
+    sessionId: string;
+    startedAt: string;
+    endedAt: string | null;
+    duration: number;
+    effectiveDuration: number;
+    pauseDuration: number;
+    anomalyCount: number;
+    guardStatus: string;
+  }>;
+}
+
+export interface StudyTimeSegmentData {
+  id: string;
+  sessionId: string;
+  segmentType: 'active' | 'pending' | 'paused';
+  reason: string;
+  startedAt: string;
+  endedAt: string | null;
+  counted: boolean;
+  durationSec: number | null;
+}
+
+export interface ConsentRecordData {
+  id: string;
+  userId: string;
+  courseId: string | null;
+  consentType: string;
+  policyVersion: string;
+  consentTextHash: string;
+  agreed: boolean;
+  agreedAt: string | null;
+  revokedAt: string | null;
+  ip: string | null;
+  userAgent: string | null;
+}

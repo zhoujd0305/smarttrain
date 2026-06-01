@@ -7,6 +7,8 @@ import { useNotification } from '../src/context/NotificationContext';
 import LearningElf from '../src/components/LearningElf';
 import ReactionButtons from '../src/components/ReactionButtons';
 import { TagFilter, CourseTagsDisplay } from '../src/components/TagCloud';
+import { useStudyGuardContext } from '../src/modules/study-guard/StudyGuardProvider';
+import { PresenceIndicator } from '../src/modules/study-guard/PresenceIndicator';
 
 // API base URL for constructing image paths
 const API_BASE_URL = '';
@@ -521,6 +523,7 @@ interface CourseLearningProps {
 const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
   const { user } = useAuth(); // Get current user info
   const { showNotification } = useNotification(); // Get notification function
+  const { startSession: startGuardSession, endSession: endGuardSession } = useStudyGuardContext();
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
   const [isLoadingCourse, setIsLoadingCourse] = useState(false);
   // Learning State
@@ -872,6 +875,12 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
       setLearningSessionId(result.session.id);
       // Record the actual start time in the frontend
       setSessionStartTime(new Date());
+      // 启动在席检测
+      try {
+        await startGuardSession(result.session.id, selectedCourse.id);
+      } catch (guardErr) {
+        console.warn('[CourseLearning] Study guard start failed:', guardErr);
+      }
     } catch (error: any) {
       console.error('Failed to start learning:', error);
       if (error.message?.includes('超时') || error.message?.includes('网络') || error.message?.includes('Failed to fetch')) {
@@ -938,6 +947,12 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
       
       // User confirmed, now update the session with end time and calculated duration
       await courseApi.finishLearning(selectedCourse.id, scrollDepth, true, duration);
+      // 结束在席检测
+      try {
+        await endGuardSession();
+      } catch (guardErr) {
+        console.warn('[CourseLearning] Study guard end failed:', guardErr);
+      }
       
       // Get the latest progress and total duration
       const progressResult = await courseApi.getCourseProgress(selectedCourse.id);
@@ -2163,6 +2178,8 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
           )}
         </>
       )}
+      {/* 在席检测状态指示器 */}
+      {isLearning && <PresenceIndicator />}
     </div>
   );
 };
