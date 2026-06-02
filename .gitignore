@@ -26,3 +26,7 @@ dist-ssr
 # Media files
 *.mp4
 *.pdf
+
+# Large model files
+public/mediapipe/wasm/*.wasm
+public/models/*.tflite
