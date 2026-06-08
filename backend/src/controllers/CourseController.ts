@@ -23,6 +23,7 @@ import { generateAvatarUrl } from '../utils/nameProcessor';
 import fs from 'fs';
 import path from 'path';
 import { logDataModification } from '../utils/systemLog';
+import * as XLSX from 'xlsx';
 
 interface AuthRequest extends Request {
   user?: any;
@@ -57,10 +58,18 @@ export class CourseController {
       const finalKsFolderId = await knowledgeStackService.createSubfolder(courseData.title);
       console.log(`KnowledgeStack folder creation result: ${finalKsFolderId}`);
 
+      // 如果创建文件夹失败，返回错误
+      if (!finalKsFolderId) {
+        console.error(`Failed to create KnowledgeStack folder for course: ${courseData.title}`);
+        return res.status(500).json({
+          message: '课程创建失败：无法在知识库中创建课程文件夹，请稍后重试或联系管理员'
+        });
+      }
+
       // Create course with validated KS folder ID
       const course = await Course.create({
         ...courseData,
-        ksFolderId: finalKsFolderId || null
+        ksFolderId: finalKsFolderId
       });
       
       // If fileIds are provided, process files
@@ -582,39 +591,124 @@ export class CourseController {
     }
   }
 
-  // Start learning session
+  // Start learning session (countdown mode)
   async startLearning(req: AuthRequest, res: Response) {
     try {
       const { id } = req.params;
       const userId = req.user?.id;
-      
+
       if (!userId) {
         return res.status(401).json({ message: 'Unauthorized' });
       }
-      
-      // Check if course exists
+
       const course = await Course.findByPk(id);
       if (!course) {
         return res.status(404).json({ message: 'Course not found' });
       }
-      
+
+      // Validate course duration
+      const requiredDurationInSeconds = (course.duration || 0) * 60;
+      if (requiredDurationInSeconds <= 0) {
+        return res.status(400).json({ message: '课程学习时长未设置' });
+      }
+
       // Check if course is already completed
       const progressRecord = await CourseProgress.findOne({
-        where: {
-          courseId: id,
-          userId: userId
-        }
+        where: { courseId: id, userId: userId }
       });
-      
+
       if (progressRecord?.status === 'completed') {
         return res.status(400).json({ message: 'Course already completed' });
       }
-      
-      // Create a new learning session
+
+      // Check for existing active countdown session
+      const existingSession = await CourseSession.findOne({
+        where: {
+          courseId: id,
+          userId: userId,
+          status: { [Op.in]: ['counting_down', 'paused'] }
+        },
+        order: [['startTime', 'DESC']]
+      });
+
+      if (existingSession) {
+        // Check if window has expired
+        if (new Date() > existingSession.windowDeadlineAt) {
+          await existingSession.update({ status: 'expired', endTime: new Date() });
+          // fallthrough to create new session
+        } else {
+          // If session is counting_down, calculate actual remaining time based on lastResumedAt
+          let actualRemainingTime = existingSession.remainingTime;
+          if (existingSession.status === 'counting_down' && existingSession.lastResumedAt) {
+            const elapsedSeconds = Math.floor((Date.now() - existingSession.lastResumedAt.getTime()) / 1000);
+            actualRemainingTime = Math.max(0, existingSession.remainingTime - elapsedSeconds);
+            if (actualRemainingTime === 0) {
+              // Auto-complete: remaining time has naturally reached zero
+              await existingSession.update({ status: 'completed', endTime: new Date(), remainingTime: 0 });
+              const [progressRecord] = await CourseProgress.findOrCreate({
+                where: { courseId: id, userId: userId },
+                defaults: { progress: 0, status: 'in_progress', lastMilestone: 0 }
+              });
+              if (progressRecord.status !== 'completed') {
+                await progressRecord.update({
+                  progress: 100,
+                  status: 'completed',
+                  lastMilestone: 100,
+                  completedAt: new Date()
+                });
+              }
+              await logDataModification(
+                req,
+                'COURSE_COMPLETE',
+                'COURSE',
+                id,
+                course.title,
+                {
+                  newValue: {
+                    sessionId: existingSession.id,
+                    remainingTime: 0,
+                    completionMethod: 'auto_startLearning'
+                  },
+                }
+              );
+              return res.status(200).json({
+                message: 'Session auto-completed',
+                session: {
+                  ...existingSession.toJSON(),
+                  status: 'completed',
+                  remainingTime: 0
+                }
+              });
+            }
+            // Update the stored remainingTime so subsequent calls don't compound
+            await existingSession.update({ remainingTime: actualRemainingTime, lastResumedAt: new Date() });
+          }
+          return res.status(200).json({
+            message: 'Existing session resumed',
+            session: {
+              ...existingSession.toJSON(),
+              remainingTime: actualRemainingTime
+            }
+          });
+        }
+      }
+
+      // Create a new countdown session
+      const now = new Date();
       const session = await CourseSession.create({
         courseId: id,
         userId: userId,
-        startTime: new Date()
+        startTime: now,
+        remainingTime: requiredDurationInSeconds,
+        windowDeadlineAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        status: 'counting_down',
+        lastResumedAt: now
+      });
+
+      // Ensure CourseProgress exists
+      await CourseProgress.findOrCreate({
+        where: { courseId: id, userId: userId },
+        defaults: { progress: 0, status: 'in_progress', lastMilestone: 0 }
       });
 
       await logDataModification(
@@ -626,20 +720,306 @@ export class CourseController {
         {
           newValue: {
             sessionId: session.id,
-            startTime: session.startTime
+            startTime: session.startTime,
+            remainingTime: session.remainingTime,
+            windowDeadlineAt: session.windowDeadlineAt
           },
         }
       );
 
       return res.status(200).json({
         message: 'Started learning session',
-        session: {
-          id: session.id,
-          startTime: session.startTime
-        }
+        session
       });
     } catch (error: any) {
       res.status(500).json({ message: 'Failed to start learning session', error: error.message });
+    }
+  }
+
+  // Pause countdown session
+  async pauseSession(req: AuthRequest, res: Response) {
+    try {
+      const { id } = req.params;
+      const { sessionId, remainingTime } = req.body;
+      const userId = req.user?.id;
+
+      if (!userId) {
+        return res.status(401).json({ message: 'Unauthorized' });
+      }
+
+      const session = await CourseSession.findOne({
+        where: { id: sessionId, userId: userId, courseId: id }
+      });
+
+      if (!session) {
+        return res.status(404).json({ message: 'Session not found' });
+      }
+
+      if (session.status !== 'counting_down') {
+        return res.status(400).json({ message: 'Session is not counting down' });
+      }
+
+      // Auto-complete if remaining time has reached zero
+      if (remainingTime <= 0) {
+        await session.update({
+          status: 'completed',
+          endTime: new Date(),
+          remainingTime: 0
+        });
+        const [progressRecord] = await CourseProgress.findOrCreate({
+          where: { courseId: id, userId: userId },
+          defaults: { progress: 0, status: 'in_progress', lastMilestone: 0 }
+        });
+        if (progressRecord.status !== 'completed') {
+          await progressRecord.update({
+            progress: 100,
+            status: 'completed',
+            lastMilestone: 100,
+            completedAt: new Date()
+          });
+        }
+        const courseForLog = await Course.findByPk(id, { attributes: ['id', 'title'] });
+        await logDataModification(
+          req,
+          'COURSE_COMPLETE',
+          'COURSE',
+          id,
+          courseForLog?.title || '未知课程',
+          {
+            newValue: {
+              sessionId: session.id,
+              remainingTime: 0,
+              completionMethod: 'auto_pauseSession'
+            },
+          }
+        );
+        return res.status(200).json({
+          message: 'Session auto-completed',
+          session: {
+            ...session.toJSON(),
+            status: 'completed',
+            remainingTime: 0
+          }
+        });
+      }
+
+      await session.update({
+        status: 'paused',
+        remainingTime,
+        pausedAt: new Date(),
+        lastResumedAt: null
+      });
+
+      return res.status(200).json({ message: 'Session paused' });
+    } catch (error: any) {
+      res.status(500).json({ message: 'Failed to pause session', error: error.message });
+    }
+  }
+
+  // Resume countdown session
+  async resumeSession(req: AuthRequest, res: Response) {
+    try {
+      const { id } = req.params;
+      const { sessionId } = req.body;
+      const userId = req.user?.id;
+
+      if (!userId) {
+        return res.status(401).json({ message: 'Unauthorized' });
+      }
+
+      const session = await CourseSession.findOne({
+        where: { id: sessionId, userId: userId, courseId: id }
+      });
+
+      if (!session) {
+        return res.status(404).json({ message: 'Session not found' });
+      }
+
+      // Check if window has expired
+      if (new Date() > session.windowDeadlineAt) {
+        await session.update({ status: 'expired', endTime: new Date() });
+        return res.status(410).json({ message: '学习窗口已过期，请重新开始' });
+      }
+
+      // Auto-complete if remaining time has already reached zero
+      if (session.remainingTime <= 0) {
+        await session.update({ status: 'completed', endTime: new Date(), remainingTime: 0 });
+        const [progressRecord] = await CourseProgress.findOrCreate({
+          where: { courseId: id, userId: userId },
+          defaults: { progress: 0, status: 'in_progress', lastMilestone: 0 }
+        });
+        if (progressRecord.status !== 'completed') {
+          await progressRecord.update({
+            progress: 100,
+            status: 'completed',
+            lastMilestone: 100,
+            completedAt: new Date()
+          });
+        }
+        const courseForLog = await Course.findByPk(id, { attributes: ['id', 'title'] });
+        await logDataModification(
+          req,
+          'COURSE_COMPLETE',
+          'COURSE',
+          id,
+          courseForLog?.title || '未知课程',
+          {
+            newValue: {
+              sessionId: session.id,
+              remainingTime: 0,
+              completionMethod: 'auto_resumeSession'
+            },
+          }
+        );
+        return res.status(200).json({
+          message: 'Session already completed',
+          session: {
+            ...session.toJSON(),
+            status: 'completed',
+            remainingTime: 0
+          }
+        });
+      }
+
+      if (session.status !== 'paused') {
+        return res.status(400).json({ message: 'Session is not paused' });
+      }
+
+      const now = new Date();
+      await session.update({
+        status: 'counting_down',
+        pausedAt: null,
+        lastResumedAt: now
+      });
+
+      return res.status(200).json({
+        message: 'Session resumed',
+        session: {
+          remainingTime: session.remainingTime,
+          windowDeadlineAt: session.windowDeadlineAt,
+          status: 'counting_down',
+          lastResumedAt: now
+        }
+      });
+    } catch (error: any) {
+      res.status(500).json({ message: 'Failed to resume session', error: error.message });
+    }
+  }
+
+  // Expire countdown session (window timeout)
+  async expireSession(req: AuthRequest, res: Response) {
+    try {
+      const { id } = req.params;
+      const { sessionId } = req.body;
+      const userId = req.user?.id;
+
+      if (!userId) {
+        return res.status(401).json({ message: 'Unauthorized' });
+      }
+
+      const session = await CourseSession.findOne({
+        where: { id: sessionId, userId: userId, courseId: id }
+      });
+
+      if (!session) {
+        return res.status(404).json({ message: 'Session not found' });
+      }
+
+      await session.update({
+        status: 'expired',
+        endTime: new Date()
+      });
+
+      return res.status(200).json({ message: 'Session expired' });
+    } catch (error: any) {
+      res.status(500).json({ message: 'Failed to expire session', error: error.message });
+    }
+  }
+
+  // Get active countdown session for a course
+  async getActiveSession(req: AuthRequest, res: Response) {
+    try {
+      const { id } = req.params;
+      const userId = req.user?.id;
+
+      if (!userId) {
+        return res.status(401).json({ message: 'Unauthorized' });
+      }
+
+      const session = await CourseSession.findOne({
+        where: {
+          courseId: id,
+          userId: userId,
+          status: { [Op.in]: ['counting_down', 'paused'] }
+        },
+        order: [['startTime', 'DESC']]
+      });
+
+      if (!session) {
+        return res.status(200).json({ session: null });
+      }
+
+      // Check if window has expired
+      if (new Date() > session.windowDeadlineAt) {
+        await session.update({ status: 'expired', endTime: new Date() });
+        return res.status(200).json({ session: null, expired: true });
+      }
+
+      // If session is counting_down, calculate actual remaining time based on lastResumedAt
+      let actualRemainingTime = session.remainingTime;
+      if (session.status === 'counting_down' && session.lastResumedAt) {
+        const elapsedSeconds = Math.floor((Date.now() - session.lastResumedAt.getTime()) / 1000);
+        actualRemainingTime = Math.max(0, session.remainingTime - elapsedSeconds);
+        if (actualRemainingTime === 0) {
+          // Auto-complete: remaining time has naturally reached zero
+          await session.update({ status: 'completed', endTime: new Date(), remainingTime: 0 });
+          const [progressRecord] = await CourseProgress.findOrCreate({
+            where: { courseId: id, userId: userId },
+            defaults: { progress: 0, status: 'in_progress', lastMilestone: 0 }
+          });
+          if (progressRecord.status !== 'completed') {
+            await progressRecord.update({
+              progress: 100,
+              status: 'completed',
+              lastMilestone: 100,
+              completedAt: new Date()
+            });
+          }
+          const courseForLog = await Course.findByPk(id, { attributes: ['id', 'title'] });
+          await logDataModification(
+            req,
+            'COURSE_COMPLETE',
+            'COURSE',
+            id,
+            courseForLog?.title || '未知课程',
+            {
+              newValue: {
+                sessionId: session.id,
+                remainingTime: 0,
+                completionMethod: 'auto_getActiveSession'
+              },
+            }
+          );
+          return res.status(200).json({
+            session: {
+              ...session.toJSON(),
+              status: 'completed',
+              remainingTime: 0
+            }
+          });
+        }
+        // Update the stored remainingTime and reset lastResumedAt to prevent compounding
+        await session.update({ remainingTime: actualRemainingTime, lastResumedAt: new Date() });
+      }
+
+      return res.status(200).json({
+        session: {
+          ...session.toJSON(),
+          remainingTime: actualRemainingTime
+        }
+      });
+    } catch (error: any) {
+      res.status(500).json({ message: 'Failed to get active session', error: error.message });
     }
   }
 
@@ -689,49 +1069,52 @@ export class CourseController {
       
       // Determine if course is completed
       const isCompleted = progressPercentage >= 100;
-      
-      // Find or create progress record
-      const [progressRecord, created] = await CourseProgress.findOrCreate({
-        where: {
-          courseId: id,
-          userId: userId
-        },
-        defaults: {
-          progress: 0,
-          status: 'in_progress',
-          lastMilestone: 0
-        }
-      });
-      
-      const wasCompleted = progressRecord.status === 'completed';
-      
-      // Update progress record with actual progress
-      const updatedData: any = {
-        progress: progressPercentage,
-        lastMilestone: progressPercentage,
-        status: isCompleted ? 'completed' : 'in_progress'
-      };
-      
-      // If 100% is reached, mark as completed
+
       if (isCompleted) {
-        updatedData.completedAt = updatedData.completedAt || new Date();
-      }
-      
-      await progressRecord.update(updatedData);
-      
-      if (isCompleted && !wasCompleted) {
-        try {
-          await pointService.earnPointsForCourseCompletion(userId, id, course.title);
-        } catch (pointError) {
-          console.error('Failed to award points for course completion:', pointError);
+        // 原子性更新：只有当前状态不是 completed 时才更新并发放积分。
+        // 利用数据库唯一约束保证不会有重复进度记录，利用 WHERE 条件保证只有首次完成才触发积分。
+        const [affectedRows] = await CourseProgress.update(
+          {
+            progress: progressPercentage,
+            lastMilestone: progressPercentage,
+            status: 'completed',
+            completedAt: new Date()
+          },
+          {
+            where: {
+              courseId: id,
+              userId: userId,
+              status: { [Op.ne]: 'completed' }
+            }
+          }
+        );
+
+        if (affectedRows > 0) {
+          try {
+            await pointService.earnPointsForCourseCompletion(userId, id, course.title);
+          } catch (pointError) {
+            console.error('Failed to award points for course completion:', pointError);
+          }
         }
+      } else {
+        // 进度未满 100%，正常更新进度（findOrCreate 已受唯一约束保护）
+        const [progressRecord] = await CourseProgress.findOrCreate({
+          where: { courseId: id, userId: userId },
+          defaults: { progress: 0, status: 'in_progress', lastMilestone: 0 }
+        });
+
+        await progressRecord.update({
+          progress: progressPercentage,
+          lastMilestone: progressPercentage,
+          status: 'in_progress'
+        });
       }
-      
+
       return res.status(200).json({
         message: `Progress updated to ${progressPercentage}%`,
         progress: {
           current: progressPercentage,
-          status: updatedData.status,
+          status: isCompleted ? 'completed' : 'in_progress',
           lastMilestone: progressPercentage,
           totalDuration: totalDuration
         }
@@ -742,135 +1125,84 @@ export class CourseController {
     }
   }
 
-  // Finish learning session
+  // Finish learning session (countdown mode - auto complete when remainingTime reaches 0)
   async finishLearning(req: AuthRequest, res: Response) {
     try {
       const { id } = req.params;
-      const { scrollDepth, confirm = false, duration: frontendDuration } = req.body;
+      const { sessionId } = req.body;
       const userId = req.user?.id;
-      
+
       if (!userId) {
         return res.status(401).json({ message: 'Unauthorized' });
       }
-      
-      // Check if course exists
+
       const course = await Course.findByPk(id);
       if (!course) {
         return res.status(404).json({ message: 'Course not found' });
       }
-      
-      // If not confirming, just return a dummy session for frontend duration calculation
-      if (!confirm) {
-        return res.status(200).json({
-          message: 'Session data retrieved',
-          session: {
-            id: 'dummy-session',
-            startTime: new Date(),
-            endTime: new Date(),
-            duration: 0,
-            scrollDepth: scrollDepth || null,
-            isCompleted: false
-          },
-          totalDuration: 0,
-          courseCompleted: false
-        });
-      }
-      
-      // Find the most recent active session (without endTime)
-      let session = await CourseSession.findOne({
-        where: {
-          courseId: id,
-          userId: userId,
-          endTime: null
-        },
-        order: [['startTime', 'DESC']]
-      });
-      
-      // If no active session found, create a new one for this completion
-      if (!session) {
-        // Create a new session with current time as startTime and endTime
-        // This handles cases where the start session wasn't properly recorded
-        session = await CourseSession.create({
-          courseId: id,
-          userId: userId,
-          startTime: new Date(Date.now() - (frontendDuration || 0) * 1000), // Estimate start time based on duration
-          endTime: new Date(),
-          duration: frontendDuration || 0,
-          scrollDepth: scrollDepth || null,
-          isCompleted: false
-        });
-      } else {
-        // Calculate duration based on frontend-provided duration if available, otherwise use backend calculation
-        const endTime = new Date();
-        let calculatedDuration = frontendDuration || Math.max(0, Math.floor((endTime.getTime() - session.startTime.getTime()) / 1000));
-        
-        // User confirmed, update session with end time, duration, and scroll depth
-        await session.update({
-          endTime: endTime,
-          duration: calculatedDuration,
-          scrollDepth: scrollDepth || null,
-          isCompleted: false
-        });
-      }
-      
-      // Calculate total learning time for this course
-      const totalDurationResult = await CourseSession.sum('duration', {
-        where: {
-          courseId: id,
-          userId: userId
-        }
-      });
-      
-      const totalDuration = totalDurationResult || 0;
-      
-      // Determine course completion criteria based on course duration (要求学习时长)
-      let isCompleted = false;
-      let progressPercentage = 0;
-      
-      // Use course duration as the required learning time, convert from minutes to seconds
-      const requiredDurationInSeconds = (course.duration || 0) * 60; // Convert minutes to seconds
-      
-      // Calculate progress percentage based on total learning time (in seconds)
-      if (requiredDurationInSeconds > 0) {
-        progressPercentage = Math.round((totalDuration / requiredDurationInSeconds) * 100);
-      }
-      
-      // Determine if course is completed (100% progress)
-      isCompleted = progressPercentage >= 100;
-      
-      // Ensure progress doesn't exceed 100%
-      progressPercentage = Math.min(progressPercentage, 100);
-      
-      // Record actual progress percentage, ensure it doesn't exceed 100%
-      let recordedProgress = Math.min(progressPercentage, 100);
-      
-      // Update session completion status
-      await session.update({ isCompleted });
-      
-      // Update course progress
-      const [progressRecord, created] = await CourseProgress.findOrCreate({
-        where: {
-          courseId: id,
-          userId: userId
-        },
-        defaults: {
-          progress: 0,
-          status: 'in_progress',
-          lastMilestone: 0
-        }
-      });
-      
-      const wasCompleted = progressRecord.status === 'completed';
-      
-      // Update progress record with calculated progress
-      await progressRecord.update({
-        progress: recordedProgress,
-        lastMilestone: recordedProgress,
-        status: isCompleted ? 'completed' : 'in_progress',
-        ...(isCompleted && { completedAt: new Date() })
+
+      const session = await CourseSession.findOne({
+        where: { id: sessionId, userId: userId, courseId: id }
       });
 
-      if (isCompleted && !wasCompleted) {
+      if (!session) {
+        return res.status(404).json({ message: 'Session not found' });
+      }
+
+      // Update session to completed
+      await session.update({
+        status: 'completed',
+        endTime: new Date(),
+        remainingTime: 0
+      });
+
+      // 原子性更新 course_progress：只有当前不是 completed 时才更新。
+      // 利用数据库唯一约束防止重复记录，利用 WHERE 条件保证只有首次完成才触发积分。
+      const [progressAffected] = await CourseProgress.update(
+        {
+          progress: 100,
+          status: 'completed',
+          lastMilestone: 100,
+          completedAt: new Date()
+        },
+        {
+          where: {
+            courseId: id,
+            userId: userId,
+            status: { [Op.ne]: 'completed' }
+          }
+        }
+      );
+
+      const isFirstCompletion = progressAffected > 0;
+
+      // 原子性更新 user_course_records：只有当前不是 finished 时才更新
+      await UserCourseRecord.findOrCreate({
+        where: { user_id: userId, course_id: id },
+        defaults: {
+          total_duration: (course.duration || 0) * 60,
+          finished_duration: (course.duration || 0) * 60,
+          is_finished: true,
+          last_play_time: new Date(),
+        }
+      });
+
+      await UserCourseRecord.update(
+        {
+          is_finished: true,
+          finished_duration: (course.duration || 0) * 60,
+          last_play_time: new Date(),
+        },
+        {
+          where: {
+            user_id: userId,
+            course_id: id,
+            is_finished: false
+          }
+        }
+      );
+
+      if (isFirstCompletion) {
         try {
           await pointService.earnPointsForCourseCompletion(userId, id, course.title);
         } catch (pointError) {
@@ -886,26 +1218,34 @@ export class CourseController {
           {
             newValue: {
               sessionId: session.id,
-              totalDuration,
-              progressPercentage,
-              completedAt: new Date()
+              remainingTime: 0,
+              completionMethod: 'manual_finishLearning'
             },
           }
         );
+
+        // 课程完成通知功能暂未实现
+        // try {
+        //   await notificationService.createCourseCompletionNotification(
+        //     userId,
+        //     course.id,
+        //     course.title
+        //   );
+        // } catch (notificationError) {
+        //   console.error('Failed to create completion notification:', notificationError);
+        // }
       }
 
       return res.status(200).json({
-        message: 'Learning session completed',
+        message: 'Course completed successfully',
         session: {
           id: session.id,
           startTime: session.startTime,
           endTime: session.endTime,
-          duration: session.duration,
-          scrollDepth: session.scrollDepth,
-          isCompleted: isCompleted
+          remainingTime: 0,
+          status: 'completed'
         },
-        totalDuration: totalDuration,
-        courseCompleted: isCompleted
+        courseCompleted: true
       });
     } catch (error: any) {
       res.status(500).json({ message: 'Failed to finish learning session', error: error.message });
@@ -1664,11 +2004,19 @@ export class CourseController {
         return res.status(401).json({ message: 'Unauthorized' });
       }
       
-      // Get total enrollments from CourseProgress table
-      const totalEnrollments = await CourseProgress.count({
-        where: { course_id: id }
-      });
-      
+      // Get target departments and calculate total participants
+      const targetDepartments = course.targetDepartments || [];
+      const isUniversal = targetDepartments.includes('通用') || targetDepartments.length === 0;
+
+      const userWhere: any = {
+        status: 'active',
+        isFrozen: false
+      };
+      if (!isUniversal) {
+        userWhere.department = { [Op.in]: targetDepartments };
+      }
+      const totalEnrollments = await User.count({ where: userWhere });
+
       // Get completed enrollments from CourseProgress table
       const completedEnrollments = await CourseProgress.count({
         where: {
@@ -1752,108 +2100,136 @@ export class CourseController {
   async getCourseParticipants(req: AuthRequest, res: Response) {
     try {
       const { id } = req.params;
-      const { department, page = 1, limit = 10 } = req.query;
+      const { department, page = 1, limit = 15 } = req.query;
       const userId = req.user?.id;
       const userRole = req.user?.role;
-      
-      // Log user info for debugging
-      console.log('req.user in getCourseParticipants:', req.user);
-      
+
       // Check if course exists and if user has permission
       const course = await Course.findByPk(id);
       if (!course) {
         return res.status(404).json({ message: 'Course not found' });
       }
-      
-      // Log course info for debugging
-      console.log('course in getCourseParticipants:', { id: course.id, author: course.author });
-      
-      // Check if user is admin or course owner
+
       const isAdmin = userRole === 'ADMIN' || userRole === 'ENTERPRISE_ADMIN';
       const isOwner = course.author === req.user?.name;
-      
-      // Log permission check details for debugging
-      console.log('Permission check details in getCourseParticipants:', {
-        isAdmin,
-        isOwner,
-        userRole,
-        userName: req.user?.name,
-        courseAuthor: course.author,
-        userId,
-        courseId: id
-      });
-      
-      // For debugging purposes, let's temporarily bypass the permission check
-      // This will allow any authenticated user to access the course participants
+
       const isAuthenticated = !!req.user;
-      
       if (!isAuthenticated) {
         return res.status(401).json({ message: 'Unauthorized' });
       }
-      
-      // Build where clause for filtering
-      const whereClause: any = {
-        course_id: id
+
+      const targetDepartments = course.targetDepartments || [];
+      const isUniversal = targetDepartments.includes('通用') || targetDepartments.length === 0;
+
+      // 1. 查询目标部门下的所有活跃用户
+      const userWhere: any = {
+        status: 'active',
+        isFrozen: false
       };
-      
-      // Apply department filter if provided and not 'All'
-      if (department && department !== 'All') {
-        whereClause['$user.department$'] = department;
+      if (!isUniversal) {
+        userWhere.department = { [Op.in]: targetDepartments };
       }
-      
-      // Calculate offset for pagination
-      const offset = (Number(page) - 1) * Number(limit);
-      
-      // Get participants with user details and progress directly from CourseProgress
-      const participants = await CourseProgress.findAll({
-        where: whereClause,
-        include: [
-          {
-            model: User,
-            as: 'user',
-            attributes: ['id', 'name', 'email', 'department', 'loginId', 'role', 'avatar']
-          }
-        ],
-        limit: Number(limit),
-        offset: offset,
-        order: [['updated_at', 'DESC']]
+      if (department && department !== 'All') {
+        userWhere.department = department;
+      }
+
+      const allTargetUsers = await User.findAll({
+        where: userWhere,
+        attributes: ['id', 'name', 'email', 'department', 'loginId', 'role', 'avatar', 'createdAt'],
+        order: [['department', 'ASC'], ['name', 'ASC']]
       });
-      
-      // Get total count for pagination
-      const total = await CourseProgress.count({
-        where: whereClause,
-        include: [
-          {
-            model: User,
-            as: 'user',
-            attributes: [],
-            ...(department && department !== 'All' ? { where: { department } } : {})
+
+      const userIds = allTargetUsers.map(u => u.id);
+
+      // 2. 查询这些用户的 CourseProgress
+      const progressMap = new Map<string, any>();
+      if (userIds.length > 0) {
+        const progresses = await CourseProgress.findAll({
+          where: { courseId: id, userId: { [Op.in]: userIds } }
+        });
+        for (const p of progresses) {
+          progressMap.set(p.userId, p);
+        }
+      }
+
+      // 3. 查询这些用户的最新 CourseSession
+      const sessionMap = new Map<string, any>();
+      if (userIds.length > 0) {
+        const sessions = await CourseSession.findAll({
+          where: {
+            courseId: id,
+            userId: { [Op.in]: userIds },
+            status: { [Op.in]: ['completed', 'counting_down', 'paused'] }
+          },
+          order: [['startTime', 'DESC']]
+        });
+        for (const s of sessions) {
+          if (!sessionMap.has(s.userId)) {
+            sessionMap.set(s.userId, s);
           }
-        ]
-      });
-      
-      // Transform participants data for frontend
-      const transformedParticipants = participants.map(progress => {
-        const progressData = progress.toJSON();
+        }
+      }
+
+      // 4. 组装数据
+      const rows = allTargetUsers.map(user => {
+        const progress = progressMap.get(user.id);
+        const session = sessionMap.get(user.id);
+
+        let status: string;
+        let lastPlayTime: Date | null = null;
+
+        if (progress) {
+          if (progress.status === 'completed') {
+            status = 'completed';
+            lastPlayTime = progress.completedAt;
+          } else {
+            status = 'in_progress';
+            lastPlayTime = session?.pausedAt || session?.startTime || progress.updatedAt || null;
+          }
+        } else if (session) {
+          if (session.status === 'completed') {
+            status = 'completed';
+            lastPlayTime = session.endTime || session.startTime || null;
+          } else {
+            status = 'in_progress';
+            lastPlayTime = session.pausedAt || session.startTime || null;
+          }
+        } else {
+          status = 'not_started';
+        }
+
         return {
-          id: progressData.user.id,
-          name: progressData.user.name,
-          email: progressData.user.email,
-          department: progressData.user.department,
-          loginId: progressData.user.loginId,
-          role: progressData.user.role,
-          avatar: progressData.user.avatar,
-          totalDuration: 0, // Not available in CourseProgress
-          finishedDuration: 0, // Not available in CourseProgress
-          isFinished: progressData.status === 'completed',
-          lastPlayTime: progressData.updatedAt,
-          progress: progressData.progress,
-          progressStatus: progressData.status
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          department: user.department,
+          loginId: user.loginId,
+          role: user.role,
+          avatar: user.avatar,
+          isFinished: status === 'completed',
+          lastPlayTime,
+          progress: status === 'completed' ? 100 : 0,
+          progressStatus: status,
+          remainingTime: session?.remainingTime ?? null,
+          windowDeadlineAt: session?.windowDeadlineAt ?? null,
+          sessionStatus: session?.status ?? null
         };
       });
-      
+
+      // 5. 按操作时间倒序排序（有操作时间的优先，未开始排最后）
+      rows.sort((a, b) => {
+        const timeA = a.lastPlayTime ? new Date(a.lastPlayTime).getTime() : 0;
+        const timeB = b.lastPlayTime ? new Date(b.lastPlayTime).getTime() : 0;
+        return timeB - timeA;
+      });
+
+      // 6. 手动分页
+      const total = rows.length;
+      const offset = (Number(page) - 1) * Number(limit);
+      const paginatedRows = rows.slice(offset, offset + Number(limit));
+
       return res.status(200).json({
-        participants: transformedParticipants,
+        participants: paginatedRows,
         total,
         page: Number(page),
         limit: Number(limit),
@@ -2303,6 +2679,301 @@ export class CourseController {
     } catch (error: any) {
       console.error('Failed to get courses for sort management:', error);
       res.status(500).json({ message: '获取课程排序列表失败', error: error.message });
+    }
+  }
+
+  // ========== 导出功能 ==========
+
+  /**
+   * 导出单课程学员数据
+   */
+  async exportCourseParticipants(req: AuthRequest, res: Response) {
+    try {
+      const { id } = req.params;
+      const userId = req.user?.id;
+      const userRole = req.user?.role;
+
+      const course = await Course.findByPk(id);
+      if (!course) {
+        return res.status(404).json({ message: 'Course not found' });
+      }
+
+      const isAdmin = userRole === 'ADMIN' || userRole === 'ENTERPRISE_ADMIN';
+      const isOwner = course.author === req.user?.name;
+      if (!isAdmin && !isOwner) {
+        return res.status(403).json({ message: 'Insufficient permissions' });
+      }
+
+      const targetDepartments = course.targetDepartments || [];
+      const isUniversal = targetDepartments.includes('通用') || targetDepartments.length === 0;
+
+      // 1. 查询目标部门下的所有用户（仅包含OA状态已激活且未冻结的用户）
+      const userWhere: any = {
+        status: 'active',
+        isFrozen: false
+      };
+      if (!isUniversal) {
+        userWhere.department = { [Op.in]: targetDepartments };
+      }
+      const targetUsers = await User.findAll({
+        where: userWhere,
+        attributes: ['id', 'name', 'department', 'email'],
+        order: [['department', 'ASC'], ['name', 'ASC']]
+      });
+
+      // 2. 查询这些用户的课程学习记录
+      const courseProgressMap = new Map<string, any>();
+      const courseSessionMap = new Map<string, number>();
+      const userCourseRecordMap = new Map<string, any>();
+
+      const userIds = targetUsers.map(u => u.id);
+
+      if (userIds.length > 0) {
+        const progressRecords = await CourseProgress.findAll({
+          where: { courseId: id, userId: { [Op.in]: userIds } }
+        });
+        for (const p of progressRecords) {
+          courseProgressMap.set(p.userId, p);
+        }
+
+        const sessionRecords = await CourseSession.findAll({
+          where: {
+            courseId: id,
+            userId: { [Op.in]: userIds },
+            status: { [Op.in]: ['completed', 'counting_down', 'paused'] }
+          },
+          attributes: ['userId', 'duration', 'startTime'],
+          order: [['startTime', 'DESC']]
+        });
+        for (const s of sessionRecords) {
+          const key = s.userId;
+          courseSessionMap.set(key, (courseSessionMap.get(key) || 0) + (s.duration || 0));
+        }
+
+        const ucrRecords = await UserCourseRecord.findAll({
+          where: { course_id: id, user_id: { [Op.in]: userIds } }
+        });
+        for (const r of ucrRecords) {
+          userCourseRecordMap.set(r.user_id, r);
+        }
+      }
+
+      // 3. 组装数据
+      const formatDate = (date: Date | string | null): string => {
+        if (!date) return '—';
+        const d = new Date(date);
+        return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      };
+
+      const rows: any[] = [];
+      for (const user of targetUsers) {
+        const progress = courseProgressMap.get(user.id);
+        const ucr = userCourseRecordMap.get(user.id);
+        const sessionDuration = courseSessionMap.get(user.id) || 0;
+
+        // 完成状态
+        let status = '未开始';
+        let lastTime = '—';
+
+        if (progress) {
+          if (progress.status === 'completed') {
+            status = '已完成';
+          } else {
+            status = '学习中';
+          }
+        } else if (ucr && ucr.is_finished) {
+          status = '已完成';
+        } else if (ucr || sessionDuration > 0) {
+          status = '学习中';
+        }
+
+        // 最后学习时间
+        if (progress) {
+          const sessions = await CourseSession.findAll({
+            where: { courseId: id, userId: user.id },
+            order: [['startTime', 'DESC']],
+            limit: 1
+          });
+          if (sessions.length > 0 && sessions[0].startTime) {
+            lastTime = formatDate(sessions[0].startTime);
+          } else if (ucr && ucr.last_play_time) {
+            lastTime = formatDate(ucr.last_play_time);
+          }
+        } else if (ucr && ucr.last_play_time) {
+          lastTime = formatDate(ucr.last_play_time);
+        }
+
+        rows.push({
+          user,
+          status,
+          lastTime,
+          sortKey: status === '已完成' ? 0 : status === '学习中' ? 1 : 2
+        });
+      }
+
+      rows.sort((a, b) => {
+        if (a.sortKey !== b.sortKey) return a.sortKey - b.sortKey;
+        if (a.user.department !== b.user.department) return a.user.department.localeCompare(b.user.department);
+        return a.user.name.localeCompare(b.user.name);
+      });
+
+      // 4. 生成 Excel
+      const data: any[][] = [
+        [`课程名称：${course.title}`],
+        [`要求学习时长：${course.duration || 0} 分钟`],
+        [],
+        ['序号', '姓名', '部门', '完成状态', '最后学习时间']
+      ];
+
+      rows.forEach((row, index) => {
+        data.push([
+          index + 1,
+          row.user.name || '—',
+          row.user.department || '—',
+          row.status,
+          row.lastTime
+        ]);
+      });
+
+      const ws = XLSX.utils.aoa_to_sheet(data);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, '学员数据');
+
+      // 设置列宽
+      ws['!cols'] = [
+        { wch: 8 },
+        { wch: 15 },
+        { wch: 15 },
+        { wch: 12 },
+        { wch: 20 }
+      ];
+
+      const buffer = XLSX.write(wb, { bookType: 'xlsx', type: 'buffer' });
+      const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const fileName = `${course.title}_学员数据_${today}.xlsx`;
+
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+      res.send(buffer);
+    } catch (error: any) {
+      console.error('Error exporting course participants:', error);
+      res.status(500).json({ message: '导出失败', error: error.message });
+    }
+  }
+
+  /**
+   * 导出全站培训记录
+   */
+  async exportTrainingRecords(req: AuthRequest, res: Response) {
+    try {
+      const userRole = req.user?.role;
+      if (userRole !== 'ADMIN' && userRole !== 'ENTERPRISE_ADMIN') {
+        return res.status(403).json({ message: '无权访问' });
+      }
+
+      // 1. 查询 CourseProgress 记录（仅包含OA状态已激活且未冻结的用户）
+      const progressRecords = await CourseProgress.findAll({
+        include: [
+          {
+            model: User,
+            as: 'user',
+            attributes: ['name', 'department'],
+            where: { status: 'active', isFrozen: false }
+          },
+          { model: Course, as: 'course', attributes: ['title'] }
+        ]
+      });
+
+      const existingKeys = new Set<string>();
+      const rows: any[] = [];
+
+      for (const p of progressRecords) {
+        const key = `${p.userId}_${p.courseId}`;
+        existingKeys.add(key);
+
+        const completedAt = p.status === 'completed' && p.completedAt
+          ? `${p.completedAt.getFullYear()}年${p.completedAt.getMonth() + 1}月${p.completedAt.getDate()}日`
+          : '未完成';
+
+        rows.push({
+          name: p.user?.name || '—',
+          department: p.user?.department || '—',
+          courseTitle: p.course?.title || '—',
+          completedAt,
+          sortKey: p.status === 'completed' && p.completedAt ? p.completedAt.getTime() : 0
+        });
+      }
+
+      // 2. 查询 UserCourseRecord 中补充的记录（仅包含OA状态已激活且未冻结的用户）
+      const ucrRecords = await UserCourseRecord.findAll({
+        include: [
+          {
+            model: User,
+            as: 'user',
+            attributes: ['name', 'department'],
+            where: { status: 'active', isFrozen: false }
+          },
+          { model: Course, as: 'course', attributes: ['title'] }
+        ]
+      });
+
+      for (const r of ucrRecords) {
+        const key = `${r.user_id}_${r.course_id}`;
+        if (existingKeys.has(key)) continue;
+
+        const completedAt = r.is_finished && r.updatedAt
+          ? `${new Date(r.updatedAt).getFullYear()}年${new Date(r.updatedAt).getMonth() + 1}月${new Date(r.updatedAt).getDate()}日`
+          : '未完成';
+
+        rows.push({
+          name: r.user?.name || '—',
+          department: r.user?.department || '—',
+          courseTitle: r.course?.title || '—',
+          completedAt,
+          sortKey: r.is_finished && r.updatedAt ? new Date(r.updatedAt).getTime() : 0
+        });
+      }
+
+      // 3. 排序：有完成时间的在前（按时间倒序），未完成的在后
+      rows.sort((a, b) => {
+        if (a.completedAt === '未完成' && b.completedAt !== '未完成') return 1;
+        if (a.completedAt !== '未完成' && b.completedAt === '未完成') return -1;
+        return b.sortKey - a.sortKey;
+      });
+
+      // 4. 生成 Excel
+      const data: any[][] = [
+        ['全站培训记录导出'],
+        [`导出时间：${new Date().getFullYear()}年${new Date().getMonth() + 1}月${new Date().getDate()}日`],
+        [],
+        ['人员姓名', '部门', '参与课程', '完成时间']
+      ];
+
+      rows.forEach(row => {
+        data.push([row.name, row.department, row.courseTitle, row.completedAt]);
+      });
+
+      const ws = XLSX.utils.aoa_to_sheet(data);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, '培训记录');
+
+      ws['!cols'] = [
+        { wch: 15 },
+        { wch: 15 },
+        { wch: 25 },
+        { wch: 18 }
+      ];
+
+      const buffer = XLSX.write(wb, { bookType: 'xlsx', type: 'buffer' });
+      const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const fileName = `培训记录_全站_${today}.xlsx`;
+
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+      res.send(buffer);
+    } catch (error: any) {
+      console.error('Error exporting training records:', error);
+      res.status(500).json({ message: '导出失败', error: error.message });
     }
   }
 }

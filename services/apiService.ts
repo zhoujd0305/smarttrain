@@ -609,7 +609,11 @@ export const courseApi = {
     return request(`/courses/${id}/participants?${query.toString()}`);
   },
   startLearning: (id: string) => request(`/courses/${id}/start-learning`, { method: 'POST' }),
-  finishLearning: (id: string, scrollDepth?: number, confirm?: boolean, duration?: number) => request(`/courses/${id}/finish-learning`, { method: 'POST', body: JSON.stringify({ scrollDepth, confirm, duration }) }),
+  pauseSession: (id: string, sessionId: string, remainingTime: number) => request(`/courses/${id}/pause`, { method: 'POST', body: JSON.stringify({ sessionId, remainingTime }) }),
+  resumeSession: (id: string, sessionId: string) => request(`/courses/${id}/resume`, { method: 'POST', body: JSON.stringify({ sessionId }) }),
+  expireSession: (id: string, sessionId: string) => request(`/courses/${id}/expire`, { method: 'POST', body: JSON.stringify({ sessionId }) }),
+  finishLearning: (id: string, sessionId: string) => request(`/courses/${id}/finish-learning`, { method: 'POST', body: JSON.stringify({ sessionId }) }),
+  getActiveSession: (id: string) => request(`/courses/${id}/active-session`, { cache: 'no-cache' }),
   getLearningSessions: (id: string) => request(`/courses/${id}/learning-sessions`),
   getCourseProgress: (id: string) => request(`/courses/${id}/my-progress`),
 
@@ -1413,4 +1417,50 @@ export const systemLogApi = {
     method: 'POST',
     body: JSON.stringify({ ids })
   })
+};
+
+// 通用下载辅助函数（用于导出二进制文件）
+const downloadFile = async (url: string, defaultFileName: string = 'download.xlsx') => {
+  const token = localStorage.getItem('token');
+  const fullUrl = `${API_BASE_URL}${url}`;
+  const response = await fetch(fullUrl, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {}
+  });
+
+  if (!response.ok) {
+    const text = await response.text();
+    let message = '导出失败';
+    try {
+      const data = JSON.parse(text);
+      message = data.message || message;
+    } catch {
+      message = text || message;
+    }
+    throw new Error(message);
+  }
+
+  const blob = await response.blob();
+  const contentDisposition = response.headers.get('Content-Disposition');
+  let fileName = defaultFileName;
+  if (contentDisposition) {
+    const match = contentDisposition.match(/filename\*?=UTF-8''(.+)/);
+    if (match) fileName = decodeURIComponent(match[1]);
+  }
+
+  const downloadUrl = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = downloadUrl;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  window.URL.revokeObjectURL(downloadUrl);
+  document.body.removeChild(a);
+};
+
+// 导出相关API
+export const exportApi = {
+  exportCourseParticipants: (courseId: string) =>
+    downloadFile(`/courses/${courseId}/export-participants`, '学员数据.xlsx'),
+  exportTrainingRecords: () =>
+    downloadFile('/courses/export/training-records', '培训记录_全站.xlsx')
 };

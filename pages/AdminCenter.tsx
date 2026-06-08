@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Course, Exam, Question, UserProfile, UserRole, ExamResult, Tag, File as CustomFile } from '../types';
-import { userApi, examApi, courseApi, questionBankApi, pointApi, tagApi, clearRequestCache } from '../services/apiService';
+import { userApi, examApi, courseApi, questionBankApi, pointApi, tagApi, clearRequestCache, exportApi } from '../services/apiService';
 import { useAuth } from '../src/context/AuthContext';
 import CourseResourceDrawer from '../src/components/CourseResourceDrawer';
 import DocumentSelector from '../src/components/DocumentSelector';
@@ -15,6 +15,7 @@ import TaskMonitor from '../src/components/TaskMonitor';
 import CourseSortManager from '../src/components/CourseSortManager';
 import ExamAnalysisReportManager from '../src/components/ExamAnalysisReportManager';
 import SiteDataPage from '../src/components/SiteDataPage';
+import QuestionImportDialog from '../src/components/QuestionImportDialog';
 
 // API基础URL配置 - 用于图片显示
 // 使用相对路径让请求通过Vite代理，避免HTTPS证书问题
@@ -78,6 +79,8 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
   const [courseStatistics, setCourseStatistics] = useState<any>(null);
   const [courseParticipants, setCourseParticipants] = useState<any[]>([]);
   const [courseParticipantsTotal, setCourseParticipantsTotal] = useState(0);
+  const [courseParticipantsPage, setCourseParticipantsPage] = useState(1);
+  const [courseParticipantsLimit] = useState(15);
   // User Search State for course owner selection
   const [ownerSearchQuery, setOwnerSearchQuery] = useState('');
   const [ownerSearchResults, setOwnerSearchResults] = useState<UserProfile[]>([]);
@@ -178,6 +181,7 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
   const [showGenerateQuestionsModal, setShowGenerateQuestionsModal] = useState(false);
   const [showSaveQuestionsModal, setShowSaveQuestionsModal] = useState(false);
   const [showAddBankQuestionModal, setShowAddBankQuestionModal] = useState(false);
+  const [showImportDialog, setShowImportDialog] = useState(false);
   const [newBankQuestion, setNewBankQuestion] = useState<Question>({
     id: '',
     text: '',
@@ -1311,21 +1315,33 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
   };
 
   // Get course details with statistics and participants
+  const fetchCourseParticipants = async (courseId: string, page: number = 1) => {
+    try {
+      const participantsData = await courseApi.getCourseParticipants(courseId, { department: 'All', page, limit: courseParticipantsLimit });
+      setCourseParticipants(participantsData.participants);
+      setCourseParticipantsTotal(participantsData.total);
+    } catch (error) {
+      console.error('Failed to fetch course participants:', error);
+    }
+  };
+
   const handleGetCourseDetails = async (course: Course) => {
     setIsLoadingCourseDetails(true);
     setSelectedCourse(course);
-    // Initialize editing duration value
     setEditingDurationValue(Number(course.duration));
     try {
       // Fetch course statistics
       const statsData = await courseApi.getCourseStatistics(course.id);
       setCourseStatistics(statsData);
-      
-      // Fetch course participants
-      const participantsData = await courseApi.getCourseParticipants(course.id, { department: 'All', page: 1, limit: 10 });
-      setCourseParticipants(participantsData.participants);
-      setCourseParticipantsTotal(participantsData.total);
-      
+
+      // Fetch course participants (reset to page 1)
+      if (courseParticipantsPage !== 1) {
+        setCourseParticipantsPage(1);
+        // page change will trigger useEffect to fetch
+      } else {
+        await fetchCourseParticipants(course.id, 1);
+      }
+
       setShowCourseDetails(true);
     } catch (error) {
       console.error('Failed to fetch course details:', error);
@@ -1613,9 +1629,7 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
       // Refresh function
       const refreshParticipants = async () => {
         try {
-          const participantsData = await courseApi.getCourseParticipants(selectedCourse.id, { department: 'All', page: 1, limit: 10 });
-          setCourseParticipants(participantsData.participants);
-          setCourseParticipantsTotal(participantsData.total);
+          await fetchCourseParticipants(selectedCourse.id, courseParticipantsPage);
         } catch (error) {
           console.error('Failed to auto-refresh course participants:', error);
         }
@@ -1635,7 +1649,14 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
       clearInterval(refreshIntervalId);
       setRefreshIntervalId(null);
     }
-  }, [showCourseDetails, selectedCourse]);
+  }, [showCourseDetails, selectedCourse, courseParticipantsPage, courseParticipantsLimit]);
+
+  // Fetch participants when page changes
+  useEffect(() => {
+    if (showCourseDetails && selectedCourse && courseParticipantsPage > 0) {
+      fetchCourseParticipants(selectedCourse.id, courseParticipantsPage);
+    }
+  }, [courseParticipantsPage]);
 
   // Load goods when integral tab is active or refresh trigger changes
   useEffect(() => {
@@ -2611,7 +2632,7 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
   const handleBankQuestionTypeChange = (type: 'single' | 'judgment' | 'fill') => {
     setSelectedQuestionType(type);
     if (selectedQuestionBank) {
-      loadBankQuestions(selectedQuestionBank.id, type);
+      loadBankQuestions(selectedQuestionBank.id, type, true);
     }
   };
   
@@ -2673,12 +2694,16 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
       const banksData = await questionBankApi.getAllQuestionBanks({}, 1, 50, true);
       setQuestionBanks(Array.isArray(banksData) ? banksData : (banksData.questionBanks || []));
       
+      // 清除题目列表缓存，确保后续请求不命中旧数据
+      clearRequestCache('/question-banks');
+
       // Show success message
       alert('题目删除成功！');
     } catch (error) {
       console.error('Failed to remove question from bank:', error);
       // Revert on error: reload data
-      await loadBankQuestions(selectedQuestionBank.id, selectedQuestionType);
+      clearRequestCache('/question-banks');
+      await loadBankQuestions(selectedQuestionBank.id, selectedQuestionType, true);
       const banksData = await questionBankApi.getAllQuestionBanks({}, 1, 50, true);
       setQuestionBanks(Array.isArray(banksData) ? banksData : (banksData.questionBanks || []));
       alert('删除题目失败，请重试。');
@@ -5957,7 +5982,7 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                       setCurrentBankId(bank.id);
                       setSelectedQuestionType('single');
                       setShowQuestionBankDetails(true);
-                      await loadBankQuestions(bank.id, 'single');
+                      await loadBankQuestions(bank.id, 'single', true);
                     }}
                   >
                     <div className="flex justify-between items-start mb-4">
@@ -7198,29 +7223,53 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
 
               {/* Course Participants */}
               <div className="mt-8 bg-white p-6 rounded-2xl shadow-sm" style={{ border: '1px solid rgba(196, 30, 58, 0.1)' }}>
-                <div className="mb-6">
-                  <h4 className="text-lg font-semibold" style={{ color: '#2d1810' }}>课程参与者 ({courseParticipantsTotal})</h4>
-                  <div className="h-1 w-16 rounded-full mt-2" style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}></div>
+                <div className="mb-6 flex items-center justify-between">
+                  <div>
+                    <h4 className="text-lg font-semibold" style={{ color: '#2d1810' }}>课程参与者 ({courseParticipantsTotal})</h4>
+                    <div className="h-1 w-16 rounded-full mt-2" style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}></div>
+                  </div>
+                  <button
+                    onClick={async () => {
+                      if (!selectedCourse) return;
+                      try {
+                        await exportApi.exportCourseParticipants(selectedCourse.id);
+                      } catch (error: any) {
+                        console.error('导出失败:', error);
+                        alert(error.message || '导出失败，请重试');
+                      }
+                    }}
+                    className="px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-1.5 hover:-translate-y-0.5"
+                    style={{
+                      background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)',
+                      color: 'white',
+                      boxShadow: '0 4px 12px rgba(196, 30, 58, 0.3)'
+                    }}
+                    title="导出学员数据"
+                  >
+                    <i className="fas fa-file-excel"></i>
+                    导出 Excel
+                  </button>
                 </div>
 
                 <div className="w-full max-h-72 overflow-y-auto overflow-x-hidden rounded-xl shadow-sm" style={{ border: '1px solid rgba(196, 30, 58, 0.1)' }}>
                   {courseParticipants.length > 0 ? (
+                    <div className="w-full">
                     <table className="w-full divide-y" style={{ borderColor: 'rgba(196, 30, 58, 0.05)' }}>
                       <thead className="sticky top-0 z-10" style={{ background: 'linear-gradient(135deg, rgba(253, 248, 248, 0.95) 0%, rgba(245, 237, 237, 0.95) 100%)' }}>
                         <tr>
-                          <th scope="col" className="px-6 py-4 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap w-1/3" style={{ color: '#2d1810' }}>
-                            学员信息
+                          <th scope="col" className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap w-1/4" style={{ color: '#2d1810' }}>
+                            姓名
                           </th>
-                          <th scope="col" className="px-6 py-4 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap w-1/6" style={{ color: '#2d1810' }}>
+                          <th scope="col" className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap w-1/6" style={{ color: '#2d1810' }}>
                             部门
                           </th>
-                          <th scope="col" className="px-6 py-4 text-center text-xs font-semibold uppercase tracking-wider whitespace-nowrap w-1/12" style={{ color: '#2d1810' }}>
-                            进度
+                          <th scope="col" className="px-4 py-2 text-center text-xs font-semibold uppercase tracking-wider whitespace-nowrap w-1/6" style={{ color: '#2d1810' }}>
+                            剩余时长
                           </th>
-                          <th scope="col" className="px-6 py-4 text-center text-xs font-semibold uppercase tracking-wider whitespace-nowrap w-1/12" style={{ color: '#2d1810' }}>
+                          <th scope="col" className="px-4 py-2 text-center text-xs font-semibold uppercase tracking-wider whitespace-nowrap w-1/12" style={{ color: '#2d1810' }}>
                             状态
                           </th>
-                          <th scope="col" className="px-6 py-4 text-right text-xs font-semibold uppercase tracking-wider whitespace-nowrap w-1/6" style={{ color: '#2d1810' }}>
+                          <th scope="col" className="px-4 py-2 text-right text-xs font-semibold uppercase tracking-wider whitespace-nowrap w-1/5" style={{ color: '#2d1810' }}>
                             最后更新
                           </th>
                         </tr>
@@ -7228,52 +7277,113 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                       <tbody className="bg-white divide-y" style={{ borderColor: 'rgba(196, 30, 58, 0.05)' }}>
                         {courseParticipants.map((participant) => (
                           <tr key={participant.id} className="hover:bg-red-50 transition-colors duration-150">
-                            <td className="px-6 py-4">
-                              <div className="flex items-center space-x-4">
-                                <div className="flex-shrink-0 h-10 w-10">
-                                  <img
-                                    className="h-10 w-10 rounded-full object-cover shadow-sm"
-                                    style={{ border: '2px solid rgba(196, 30, 58, 0.1)' }}
-                                    src={participant.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(participant.name || '用户')}&background=random`}
-                                    alt=""
-                                  />
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-sm font-medium" style={{ color: '#2d1810' }}>{participant.name || participant.userName || '未知用户'}</div>
-                                  <div className="text-xs mt-0.5" style={{ color: '#d4a5a5' }}>{participant.email || participant.userEmail}</div>
-                                </div>
-                              </div>
+                            <td className="px-4 py-2 whitespace-nowrap">
+                              <div className="text-sm font-medium" style={{ color: '#2d1810' }}>{participant.name || participant.userName || '未知用户'}</div>
+                              <div className="text-xs" style={{ color: '#d4a5a5' }}>{participant.email || participant.userEmail}</div>
                             </td>
-                            <td className="px-6 py-4 whitespace-nowrap">
+                            <td className="px-4 py-2 whitespace-nowrap">
                               <div className="text-sm" style={{ color: '#2d1810' }}>{participant.department}</div>
                             </td>
-                            <td className="px-6 py-4 whitespace-nowrap">
+                            <td className="px-4 py-2 whitespace-nowrap">
                               <div className="text-center">
-                                <div className="text-sm font-medium" style={{ color: '#2d1810' }}>{participant.progress}%</div>
-                                <div className="w-full rounded-full h-1.5 mt-1" style={{ background: 'rgba(196, 30, 58, 0.1)' }}>
-                                  <div
-                                    className="h-1.5 rounded-full"
-                                    style={{ width: `${participant.progress}%`, background: participant.progress === 100 ? '#22c55e' : 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}
-                                  ></div>
-                                </div>
+                                {(participant.progressStatus || participant.status) === 'completed' ? (
+                                  <span className="text-sm font-medium text-green-600">
+                                    <i className="fas fa-check-circle mr-1"></i>已完成
+                                  </span>
+                                ) : participant.sessionStatus === 'expired' ? (
+                                  <span className="text-sm font-medium text-gray-500">
+                                    <i className="fas fa-clock mr-1"></i>已过期
+                                  </span>
+                                ) : participant.remainingTime != null ? (
+                                  <div>
+                                    <div className="text-sm font-medium" style={{ color: '#c41e3a' }}>
+                                      {Math.floor(participant.remainingTime / 60)}分钟{(participant.remainingTime % 60).toString().padStart(2, '0')}秒
+                                    </div>
+                                    {participant.windowDeadlineAt && (
+                                      <div className="text-xs mt-0.5" style={{ color: '#8b6b6b' }}>
+                                        截止: {new Date(participant.windowDeadlineAt).toLocaleString()}
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-sm" style={{ color: '#8b6b6b' }}>—</span>
+                                )}
                               </div>
                             </td>
-                            <td className="px-6 py-4 whitespace-nowrap">
+                            <td className="px-4 py-2 whitespace-nowrap">
                               <div className="text-center">
-                                <span className={`px-3 py-1 inline-flex text-xs leading-5 font-semibold rounded-full ${(participant.progressStatus || participant.status) === 'completed' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>
-                                  {(participant.progressStatus || participant.status) === 'completed' ? '已完成' : '进行中'}
+                                <span className={`px-2 py-0.5 inline-flex text-xs leading-5 font-semibold rounded-full ${
+                                  (participant.progressStatus || participant.status) === 'completed'
+                                    ? 'bg-green-100 text-green-800'
+                                    : participant.progressStatus === 'not_started'
+                                      ? 'bg-gray-100 text-gray-500'
+                                      : participant.sessionStatus === 'expired'
+                                        ? 'bg-gray-100 text-gray-600'
+                                        : participant.sessionStatus === 'paused'
+                                          ? 'bg-blue-100 text-blue-800'
+                                          : 'bg-yellow-100 text-yellow-800'
+                                }`}>
+                                  {(participant.progressStatus || participant.status) === 'completed'
+                                    ? '已完成'
+                                    : participant.progressStatus === 'not_started'
+                                      ? '未开始'
+                                      : participant.sessionStatus === 'expired'
+                                        ? '已过期'
+                                        : participant.sessionStatus === 'paused'
+                                          ? '已暂停'
+                                          : '学习中'}
                                 </span>
                               </div>
                             </td>
-                            <td className="px-6 py-4 whitespace-nowrap">
+                            <td className="px-4 py-2 whitespace-nowrap">
                               <div className="text-right text-sm" style={{ color: '#5a3a3a' }}>
-                                {participant.lastPlayTime || participant.updatedAt || participant.lastUpdated ? new Date(participant.lastPlayTime || participant.updatedAt || participant.lastUpdated).toLocaleString() : 'N/A'}
+                                {participant.lastPlayTime || participant.updatedAt || participant.lastUpdated ? new Date(participant.lastPlayTime || participant.updatedAt || participant.lastUpdated).toLocaleString() : '—'}
                               </div>
                             </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
+                    {/* Pagination */}
+                    {courseParticipantsTotal > courseParticipantsLimit && (
+                      <div className="px-4 py-2 flex items-center justify-between border-t" style={{ borderColor: 'rgba(196, 30, 58, 0.05)', background: 'linear-gradient(135deg, rgba(253, 248, 248, 0.95) 0%, rgba(245, 237, 237, 0.95) 100%)' }}>
+                        <div className="text-xs" style={{ color: '#8b6b6b' }}>
+                          共 {courseParticipantsTotal} 人，第 {courseParticipantsPage} / {Math.ceil(courseParticipantsTotal / courseParticipantsLimit)} 页
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => setCourseParticipantsPage(prev => Math.max(1, prev - 1))}
+                            disabled={courseParticipantsPage === 1}
+                            className="px-2 py-1 text-xs border border-gray-300 rounded-md text-gray-700 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            <i className="fas fa-chevron-left mr-1"></i>上一页
+                          </button>
+
+                          {Array.from({ length: Math.ceil(courseParticipantsTotal / courseParticipantsLimit) }, (_, i) => i + 1).map(pageNum => (
+                            <button
+                              key={pageNum}
+                              onClick={() => setCourseParticipantsPage(pageNum)}
+                              className={`px-2 py-1 text-xs border rounded-md ${pageNum === courseParticipantsPage
+                                ? 'text-white'
+                                : 'border-gray-300 text-gray-700 hover:bg-gray-100'
+                                }`}
+                              style={pageNum === courseParticipantsPage ? { background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)', borderColor: '#c41e3a' } : {}}
+                            >
+                              {pageNum}
+                            </button>
+                          ))}
+
+                          <button
+                            onClick={() => setCourseParticipantsPage(prev => Math.min(Math.ceil(courseParticipantsTotal / courseParticipantsLimit), prev + 1))}
+                            disabled={courseParticipantsPage === Math.ceil(courseParticipantsTotal / courseParticipantsLimit)}
+                            className="px-2 py-1 text-xs border border-gray-300 rounded-md text-gray-700 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            下一页<i className="fas fa-chevron-right ml-1"></i>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    </div>
                   ) : (
                     <div className="text-center py-12" style={{ color: '#d4a5a5' }}>
                       <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4" style={{ background: 'rgba(196, 30, 58, 0.08)' }}>
@@ -8777,6 +8887,15 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                     <i className="fas fa-plus"></i>
                     手动添加题目
                   </button>
+
+                  <button
+                    onClick={() => setShowImportDialog(true)}
+                    className="w-full py-2 px-4 rounded-md text-sm font-medium flex items-center justify-center gap-2 transition-all"
+                    style={{ background: 'white', color: '#c41e3a', border: '1px solid #c41e3a' }}
+                  >
+                    <i className="fas fa-file-import"></i>
+                    批量导入题目
+                  </button>
                 </div>
               </div>
               
@@ -9655,7 +9774,38 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
           </div>
         </div>
       )}
-      
+
+      {/* 批量导入题目对话框 */}
+      {showImportDialog && selectedQuestionBank && (
+        <QuestionImportDialog
+          open={showImportDialog}
+          onClose={() => setShowImportDialog(false)}
+          bankId={selectedQuestionBank.id}
+          bankName={selectedQuestionBank.name}
+          onImportSuccess={async () => {
+            // 1. 刷新当前题型题目列表
+            if (selectedQuestionType && selectedQuestionBank) {
+              loadBankQuestions(selectedQuestionBank.id, selectedQuestionType, true);
+            }
+            // 2. 刷新题库列表（获取最新 questionStats）
+            try {
+              const data = await questionBankApi.getAllQuestionBanks({}, 1, 50, true);
+              const banks = Array.isArray(data) ? data : (data.questionBanks || []);
+              setQuestionBanks(banks);
+              // 3. 同步更新 selectedQuestionBank
+              if (selectedQuestionBank) {
+                const updatedBank = banks.find((b: any) => b.id === selectedQuestionBank.id);
+                if (updatedBank) {
+                  setSelectedQuestionBank(updatedBank);
+                }
+              }
+            } catch (err) {
+              console.error('刷新题库列表失败:', err);
+            }
+          }}
+        />
+      )}
+
       {/* File Preview Modal */}
       {showFilePreview && (
         <div className="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center z-[51] animate-fade-in">

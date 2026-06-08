@@ -404,7 +404,22 @@ class ExamAnalysisReportService {
       let wrongCount = 0;
       for (const result of examResults) {
         const answers = result.answers || {};
-        if (answers[question.id] !== question.correctAnswer) {
+        const userAnswer = answers[question.id];
+        const correctAnswer = question.correctAnswer;
+
+        let isWrong = false;
+        if (question.questionType === 'multiple') {
+          // 多选题：解析为数组后排序比较
+          const userAnswers = String(userAnswer || '').split(/[,，]/).map((s: string) => s.trim()).filter(Boolean);
+          const correctAnswers = String(correctAnswer || '').split(/[,，]/).map((s: string) => s.trim()).filter(Boolean);
+          const userSet = new Set(userAnswers);
+          const correctSet = new Set(correctAnswers);
+          isWrong = userSet.size !== correctSet.size || !userAnswers.every((a: string) => correctSet.has(a));
+        } else {
+          isWrong = String(userAnswer || '').trim() !== String(correctAnswer || '').trim();
+        }
+
+        if (isWrong) {
           wrongCount++;
         }
       }
@@ -695,7 +710,7 @@ ${excellentStudents || '暂无高分学员'}
 - 提供巩固建议
 
 ### 5. 培训建议
-- 针对管理员的培训加强建议
+- 针对培训管理团队的培训加强建议
 - 如何提升整体通过率
 - 改进考试内容或形式的建议
 
@@ -704,7 +719,7 @@ ${excellentStudents || '暂无高分学员'}
 - 需要表扬的优秀学员名单
 
 ### 7. 完整报告内容
-以Markdown格式编写完整的、可直接展示给管理员的考情分析报告正文，包含：
+以Markdown格式编写完整的、可直接展示给培训管理团队的考情分析报告正文，包含：
 - 标题和概述
 - 详细数据分析（分点列出）
 - 可视化数据描述（表格形式）
@@ -748,7 +763,7 @@ ${excellentStudents || '暂无高分学员'}
 2. 针对错题分析具体原因，给出改进建议
 3. 培训建议要切实可行，任务要具体明确
 4. 确保JSON格式完全正确，没有语法错误
-5. 报告内容要适合管理员阅读，语言正式、专业
+5. 报告内容要适合培训管理团队阅读，语言正式、专业
 6. **不要在报告末尾添加报告生成日期**
 
 现在开始生成考情分析报告：`;
@@ -836,7 +851,7 @@ ${departmentComparisonList || '暂无数据'}
 - 改进考试体系的建议
 
 ### 6. 完整报告内容
-以Markdown格式编写完整的、可直接展示给管理员的考情分析报告正文，包含：
+以Markdown格式编写完整的、可直接展示给培训管理团队的考情分析报告正文，包含：
 - 标题和概述
 - 详细数据分析（分点列出，包含表格）
 - 学员排名和分析
@@ -875,7 +890,7 @@ ${departmentComparisonList || '暂无数据'}
 2. 横向对比要清晰，突出各考试间的差异
 3. 培训建议要切实可行，任务要具体明确
 4. 确保JSON格式完全正确，没有语法错误
-5. 报告内容要适合管理员阅读，语言正式、专业
+5. 报告内容要适合培训管理团队阅读，语言正式、专业
 6. **不要在报告末尾添加报告生成日期**
 
 现在开始生成考情分析报告：`;
@@ -903,7 +918,7 @@ ${departmentComparisonList || '暂无数据'}
             messages: [
               {
                 role: 'system',
-                content: '你是一位资深的教育数据分析师和培训专家，擅长分析考试数据并生成专业的考情分析报告。你的报告专业、有针对性，能够帮助管理员了解学员的学习情况，制定有效的培训策略。',
+                content: '你是一位资深的企业培训效果评估专家，擅长分析考试数据、识别员工能力差距，并为培训管理团队提供针对性的能力提升建议。你的报告面向培训管理团队，帮助他们了解员工的知识掌握情况，制定有效的培训跟进方案。',
               },
               {
                 role: 'user',

@@ -4,8 +4,6 @@ import User from '../models/User';
 import Course from '../models/Course';
 import Exam from '../models/Exam';
 import ExamResult from '../models/ExamResult';
-import PointLog from '../models/PointLog';
-import PointOrder from '../models/PointOrder';
 import SystemLog from '../models/SystemLog';
 import UserCourseRecord from '../models/UserCourseRecord';
 import CourseSession from '../models/CourseSession';
@@ -16,9 +14,11 @@ import { createSystemLog } from '../utils/systemLog';
 interface WeeklyAnalysisInput {
   startDate: Date;
   endDate: Date;
+  reportType: 'weekly' | 'monthly' | 'quarterly';
   userActivity: {
     totalUsers: number;
-    activeUsers: number;
+    loginActiveUsers: number;
+    learningActiveUsers: number;
     newUsers: number;
     dau: number[];
     loginCount: number;
@@ -60,17 +60,55 @@ interface WeeklyAnalysisInput {
       passRate: number;
     }>;
   };
-  pointStats: {
-    totalIssued: number;
-    totalSpent: number;
-    issuedBySource: Record<string, number>;
-    orderCount: number;
-    activeUsers: number;
+  trainingManagementMetrics: {
+    trainingCoverageRate: number;
+    courseCompletionRate: number;
+    avgLearningDurationPerPerson: number;
+    learningComplianceRate: number;
+    examAttendanceRate: number;
+    examAbsenceCount: number;
+    departmentRanking: Array<{
+      department: string;
+      compositeScore: number;
+      rank: number;
+      completionRate: number;
+      passRate: number;
+      avgDuration: number;
+    }>;
+    atRiskLearners: Array<{
+      userId: string;
+      userName: string;
+      department: string;
+      reason: string;
+    }>;
   };
-  communityStats: {
-    newPosts: number;
-    totalReactions: number;
-    activeUsers: number;
+  comparisonData: ComparisonData | null;
+}
+
+interface ComparisonData {
+  prevStartDate: Date;
+  prevEndDate: Date;
+  userActivity: {
+    totalUsers: number;
+    loginActiveUsers: number;
+    newUsers: number;
+    loginCount: number;
+  };
+  learningStats: {
+    totalLearningDuration: number;
+    activeLearners: number;
+    courseCompletions: number;
+  };
+  examStats: {
+    totalParticipants: number;
+    avgScore: number;
+    avgPassRate: number;
+  };
+  trainingManagementMetrics: {
+    trainingCoverageRate: number;
+    courseCompletionRate: number;
+    avgLearningDurationPerPerson: number;
+    learningComplianceRate: number;
   };
 }
 
@@ -189,8 +227,8 @@ class SiteAnalysisReportService {
       console.log(`[SiteAnalysisReportService] Starting report generation for ${reportId}`);
 
       // 准备分析数据
-      const analysisInput = await this.prepareAnalysisData(startDate, endDate);
-      
+      const analysisInput = await this.prepareAnalysisData(reportType, startDate, endDate);
+
       // 构建Prompt
       const prompt = this.buildReportPrompt(reportType, analysisInput);
       
@@ -275,7 +313,11 @@ class SiteAnalysisReportService {
   /**
    * 准备分析数据
    */
-  private async prepareAnalysisData(startDate: Date, endDate: Date): Promise<WeeklyAnalysisInput> {
+  private async prepareAnalysisData(
+    reportType: 'weekly' | 'monthly' | 'quarterly',
+    startDate: Date,
+    endDate: Date
+  ): Promise<WeeklyAnalysisInput> {
     console.log(`[SiteAnalysisReportService] Preparing analysis data from ${startDate} to ${endDate}`);
 
     // 1. 用户活跃度数据
@@ -287,20 +329,21 @@ class SiteAnalysisReportService {
     // 3. 考试数据
     const examStats = await this.prepareExamStats(startDate, endDate);
 
-    // 4. 积分数据
-    const pointStats = await this.preparePointStats(startDate, endDate);
+    // 4. 培训管理核心指标
+    const trainingManagementMetrics = await this.prepareTrainingManagementMetrics(reportType, startDate, endDate);
 
-    // 5. 社区数据
-    const communityStats = await this.prepareCommunityStats(startDate, endDate);
+    // 5. 环比数据
+    const comparisonData = await this.prepareComparisonData(reportType, startDate, endDate);
 
     return {
       startDate,
       endDate,
+      reportType,
       userActivity,
       learningStats,
       examStats,
-      pointStats,
-      communityStats,
+      trainingManagementMetrics,
+      comparisonData,
     };
   }
 
@@ -311,12 +354,21 @@ class SiteAnalysisReportService {
     // 总用户数
     const totalUsers = await User.count();
 
-    // 本周活跃用户（有登录记录）
-    const activeUsers = await SystemLog.count({
+    // 登录活跃用户（有登录记录）
+    const loginActiveUsers = await SystemLog.count({
       distinct: true,
       col: 'user_id',
       where: {
         operation_type: 'USER_LOGIN',
+        createdAt: { [Op.between]: [startDate, endDate] },
+      },
+    });
+
+    // 学习活跃用户（有实际学习行为）
+    const learningActiveUsers = await CourseSession.count({
+      distinct: true,
+      col: 'user_id',
+      where: {
         createdAt: { [Op.between]: [startDate, endDate] },
       },
     });
@@ -328,7 +380,7 @@ class SiteAnalysisReportService {
       },
     });
 
-    // 每日活跃用户
+    // 每日活跃用户（基于登录）
     const dau: number[] = [];
     const days = Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
     for (let i = 0; i < days; i++) {
@@ -356,16 +408,27 @@ class SiteAnalysisReportService {
       },
     });
 
-    // 平均会话时长（简化计算）
-    const avgSessionDuration = 15; // 默认15分钟
+    // 平均会话时长（基于真实学习会话数据）
+    const sessionDurations = await CourseSession.findAll({
+      attributes: ['duration'],
+      where: {
+        duration: { [Op.gt]: 0 },
+        createdAt: { [Op.between]: [startDate, endDate] },
+      },
+      raw: true,
+    });
+    const avgSessionDuration = sessionDurations.length > 0
+      ? sessionDurations.reduce((sum: number, s: any) => sum + (s.duration || 0), 0) / sessionDurations.length / 60
+      : 0;
 
     return {
       totalUsers,
-      activeUsers,
+      loginActiveUsers,
+      learningActiveUsers,
       newUsers,
       dau,
       loginCount,
-      avgSessionDuration,
+      avgSessionDuration: Math.round(avgSessionDuration * 100) / 100,
     };
   }
 
@@ -511,10 +574,15 @@ class SiteAnalysisReportService {
       ? examResults.filter((r) => r.isPassed).length / totalParticipants
       : 0;
 
-    // 各考试详细数据
+    // 各考试详细数据（限制在统计周期内）
     const examDetails = await Promise.all(
       exams.map(async (exam) => {
-        const results = await ExamResult.findAll({ where: { examId: exam.id } });
+        const results = await ExamResult.findAll({
+          where: {
+            examId: exam.id,
+            createdAt: { [Op.between]: [startDate, endDate] },
+          },
+        });
         const participantCount = results.length;
         const passRate = participantCount > 0
           ? results.filter((r) => r.isPassed).length / participantCount
@@ -573,112 +641,297 @@ class SiteAnalysisReportService {
   }
 
   /**
-   * 准备积分统计数据
+   * 准备培训管理核心指标
    */
-  private async preparePointStats(startDate: Date, endDate: Date) {
-    // 积分发放
-    const issuedLogs = await PointLog.findAll({
-      where: {
-        type: 'EARN',
-        createdAt: { [Op.between]: [startDate, endDate] },
-      },
-    });
-    const totalIssued = issuedLogs.reduce((sum, log) => sum + log.amount, 0);
+  private async prepareTrainingManagementMetrics(
+    reportType: 'weekly' | 'monthly' | 'quarterly',
+    startDate: Date,
+    endDate: Date
+  ) {
+    const totalUsers = await User.count();
 
-    // 积分消费
-    const spentLogs = await PointLog.findAll({
-      where: {
-        type: 'SPEND',
-        createdAt: { [Op.between]: [startDate, endDate] },
-      },
-    });
-    const totalSpent = spentLogs.reduce((sum, log) => sum + Math.abs(log.amount), 0);
-
-    // 按来源分布
-    const issuedBySource: Record<string, number> = {};
-    issuedLogs.forEach((log) => {
-      const source = log.sourceType || 'OTHER';
-      if (!issuedBySource[source]) {
-        issuedBySource[source] = 0;
-      }
-      issuedBySource[source] += log.amount;
-    });
-
-    // 订单数
-    const orderCount = await PointOrder.count({
-      where: {
-        createdAt: { [Op.between]: [startDate, endDate] },
-      },
-    });
-
-    // 活跃参与用户
-    const activeUsers = await PointLog.count({
+    // 有学习记录人数（去重）
+    const learnersWithRecords = await CourseSession.count({
       distinct: true,
       col: 'user_id',
+      where: { createdAt: { [Op.between]: [startDate, endDate] } },
+    });
+
+    // 培训覆盖率
+    const trainingCoverageRate = totalUsers > 0 ? learnersWithRecords / totalUsers : 0;
+
+    // 周期内开始学习的课程数（user_id + course_id 去重组合）
+    const startedCourseRecords = await CourseSession.findAll({
+      attributes: ['userId', 'courseId'],
+      where: { createdAt: { [Op.between]: [startDate, endDate] } },
+      group: ['user_id', 'course_id'],
+      raw: true,
+    });
+    const startedCount = startedCourseRecords.length;
+
+    // 周期内完成课程数（使用 completedAt 字段）
+    const completedCount = await UserCourseRecord.count({
       where: {
-        createdAt: { [Op.between]: [startDate, endDate] },
+        isFinished: true,
+        updatedAt: { [Op.between]: [startDate, endDate] },
       },
     });
 
+    // 课程完成率
+    const courseCompletionRate = startedCount > 0 ? completedCount / startedCount : 0;
+
+    // 人均学习时长
+    const totalDuration = await CourseSession.sum('duration', {
+      where: { createdAt: { [Op.between]: [startDate, endDate] } },
+    }) || 0;
+    const avgLearningDurationPerPerson = learnersWithRecords > 0
+      ? totalDuration / learnersWithRecords
+      : 0;
+
+    // 学习达标率
+    const complianceThreshold = this.getComplianceThreshold(reportType);
+    const userDurations = await CourseSession.findAll({
+      attributes: ['userId', [Sequelize.fn('SUM', Sequelize.col('duration')), 'totalDuration']],
+      where: { createdAt: { [Op.between]: [startDate, endDate] } },
+      group: ['user_id'],
+      raw: true,
+    });
+    const compliantCount = userDurations.filter((u: any) => (u.totalDuration || 0) >= complianceThreshold).length;
+    const learningComplianceRate = learnersWithRecords > 0 ? compliantCount / learnersWithRecords : 0;
+
+    // 考试应考/实考/缺考
+    const periodExams = await Exam.findAll({
+      where: { createdAt: { [Op.between]: [startDate, endDate] } },
+      attributes: ['id'],
+      raw: true,
+    });
+    const periodExamIds = periodExams.map((e: any) => e.id);
+    const examResults = await ExamResult.findAll({
+      where: {
+        examId: { [Op.in]: periodExamIds },
+        createdAt: { [Op.between]: [startDate, endDate] },
+      },
+    });
+    const uniqueParticipants = new Set(examResults.map((r) => r.userId)).size;
+    const examAttendanceRate = totalUsers > 0 ? uniqueParticipants / totalUsers : 0;
+    const examAbsenceCount = totalUsers - uniqueParticipants;
+
+    // 部门培训效能排名
+    const departmentRanking = await this.calculateDepartmentRanking(startDate, endDate);
+
+    // 培训进度预警名单
+    const atRiskLearners = await this.identifyAtRiskLearners(startDate, endDate, avgLearningDurationPerPerson, totalUsers);
+
     return {
-      totalIssued,
-      totalSpent,
-      issuedBySource,
-      orderCount,
-      activeUsers,
+      trainingCoverageRate: Math.round(trainingCoverageRate * 10000) / 10000,
+      courseCompletionRate: Math.round(courseCompletionRate * 10000) / 10000,
+      avgLearningDurationPerPerson: Math.round(avgLearningDurationPerPerson),
+      learningComplianceRate: Math.round(learningComplianceRate * 10000) / 10000,
+      examAttendanceRate: Math.round(examAttendanceRate * 10000) / 10000,
+      examAbsenceCount,
+      departmentRanking,
+      atRiskLearners,
     };
   }
 
   /**
-   * 准备社区统计数据
+   * 获取学习达标阈值（按报告类型）
    */
-  private async prepareCommunityStats(startDate: Date, endDate: Date) {
+  private getComplianceThreshold(reportType: 'weekly' | 'monthly' | 'quarterly'): number {
+    switch (reportType) {
+      case 'weekly': return 30 * 60; // 30分钟（秒）
+      case 'monthly': return 120 * 60; // 120分钟（秒）
+      case 'quarterly': return 360 * 60; // 360分钟（秒）
+      default: return 30 * 60;
+    }
+  }
+
+  /**
+   * 计算部门培训效能排名
+   */
+  private async calculateDepartmentRanking(startDate: Date, endDate: Date) {
+    const users = await User.findAll({ attributes: ['id', 'department'], raw: true });
+    const departments = [...new Set(users.map((u: any) => u.department || '未分配'))];
+
+    const rankings = await Promise.all(
+      departments.map(async (dept) => {
+        const deptUsers = users.filter((u: any) => (u.department || '未分配') === dept).map((u: any) => u.id);
+
+        // 部门学习完成率
+        const deptStarted = await CourseSession.count({
+          distinct: true,
+          col: 'course_id',
+          where: {
+            userId: { [Op.in]: deptUsers },
+            createdAt: { [Op.between]: [startDate, endDate] },
+          },
+        });
+        const deptCompleted = await UserCourseRecord.count({
+          where: {
+            userId: { [Op.in]: deptUsers },
+            isFinished: true,
+            completedAt: { [Op.between]: [startDate, endDate] },
+          },
+        });
+        const completionRate = deptStarted > 0 ? deptCompleted / deptStarted : 0;
+
+        // 部门考试通过率
+        const deptExamResults = await ExamResult.findAll({
+          where: {
+            userId: { [Op.in]: deptUsers },
+            createdAt: { [Op.between]: [startDate, endDate] },
+          },
+        });
+        const passRate = deptExamResults.length > 0
+          ? deptExamResults.filter((r) => r.isPassed).length / deptExamResults.length
+          : 0;
+
+        // 部门人均学习时长
+        const deptDuration = await CourseSession.sum('duration', {
+          where: {
+            userId: { [Op.in]: deptUsers },
+            createdAt: { [Op.between]: [startDate, endDate] },
+          },
+        }) || 0;
+        const avgDuration = deptUsers.length > 0 ? deptDuration / deptUsers.length : 0;
+
+        // 综合得分：完成率40% + 通过率30% + 人均时长标准化30%
+        const durationScore = Math.min(avgDuration / 3600, 1);
+        const compositeScore = completionRate * 0.4 + passRate * 0.3 + durationScore * 0.3;
+
+        return {
+          department: dept,
+          compositeScore: Math.round(compositeScore * 10000) / 10000,
+          completionRate: Math.round(completionRate * 10000) / 10000,
+          passRate: Math.round(passRate * 10000) / 10000,
+          avgDuration: Math.round(avgDuration),
+        };
+      })
+    );
+
+    return rankings
+      .sort((a, b) => b.compositeScore - a.compositeScore)
+      .map((r, i) => ({ ...r, rank: i + 1 }));
+  }
+
+  /**
+   * 识别培训进度预警学员
+   */
+  private async identifyAtRiskLearners(
+    startDate: Date,
+    endDate: Date,
+    avgLearningDurationPerPerson: number,
+    totalUsers: number
+  ) {
+    // 阈值：低于人均时长的20%或学习时长为0
+    const riskThreshold = avgLearningDurationPerPerson * 0.2;
+
+    // 获取所有用户的学习时长
+    const userDurations = await CourseSession.findAll({
+      attributes: ['userId', [Sequelize.fn('SUM', Sequelize.col('duration')), 'totalDuration']],
+      where: { createdAt: { [Op.between]: [startDate, endDate] } },
+      group: ['user_id'],
+      raw: true,
+    });
+
+    const userIdsWithDuration = new Set(userDurations.map((u: any) => u.userId));
+    const riskUserIds: string[] = [];
+
+    // 有学习记录但时长过低
+    userDurations.forEach((u: any) => {
+      if ((u.totalDuration || 0) < riskThreshold) {
+        riskUserIds.push(u.userId);
+      }
+    });
+
+    // 完全无学习记录的用户（取前20个）
+    const allUserIds = (await User.findAll({ attributes: ['id'], raw: true })).map((u: any) => u.id);
+    const noRecordUserIds = allUserIds.filter((id: string) => !userIdsWithDuration.has(id));
+    riskUserIds.push(...noRecordUserIds.slice(0, 20));
+
+    // 获取用户信息
+    const riskUsers = await User.findAll({
+      where: { id: { [Op.in]: riskUserIds.slice(0, 20) } },
+      attributes: ['id', 'name', 'department'],
+      raw: true,
+    });
+
+    const durationMap = new Map(userDurations.map((u: any) => [u.userId, u.totalDuration || 0]));
+
+    return riskUsers.map((u: any) => {
+      const duration = durationMap.get(u.id) || 0;
+      let reason: string;
+      if (duration === 0) {
+        reason = '周期内无任何学习记录';
+      } else {
+        reason = `学习时长${Math.round(duration / 60)}分钟，远低于人均水平`;
+      }
+      return {
+        userId: u.id,
+        userName: u.name || '未知用户',
+        department: u.department || '未分配',
+        reason,
+      };
+    });
+  }
+
+  /**
+   * 准备环比数据
+   */
+  private async prepareComparisonData(
+    reportType: 'weekly' | 'monthly' | 'quarterly',
+    startDate: Date,
+    endDate: Date
+  ): Promise<ComparisonData | null> {
+    const periodDays = (endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24);
+    const prevEndDate = new Date(startDate);
+    const prevStartDate = new Date(startDate);
+    prevStartDate.setDate(prevStartDate.getDate() - periodDays);
+
+    // 检查上一周期是否有数据（简单判断：是否有早于prevStartDate的用户）
+    const earliestUser = await User.findOne({ order: [['createdAt', 'ASC']], attributes: ['createdAt'], raw: true });
+    if (earliestUser && new Date(earliestUser.createdAt) > prevStartDate) {
+      return null;
+    }
+
     try {
-      // 新帖子数
-      const { CommunicationPost, PostReaction } = await import('../models');
-      
-      const newPosts = await CommunicationPost.count({
-        where: {
-          created_at: { [Op.between]: [startDate, endDate] },
-        },
-      });
+      const [userActivity, learningStats, examStats] = await Promise.all([
+        this.prepareUserActivityData(prevStartDate, prevEndDate),
+        this.prepareLearningStats(prevStartDate, prevEndDate),
+        this.prepareExamStats(prevStartDate, prevEndDate),
+      ]);
 
-      // 互动数
-      const totalReactions = await PostReaction.count({
-        where: {
-          created_at: { [Op.between]: [startDate, endDate] },
-        },
-      });
-
-      // 活跃用户数
-      const postUserCount = await CommunicationPost.count({
-        distinct: true,
-        col: 'user_id',
-        where: {
-          created_at: { [Op.between]: [startDate, endDate] },
-        },
-      });
-      const reactionUserCount = await PostReaction.count({
-        distinct: true,
-        col: 'user_id',
-        where: {
-          created_at: { [Op.between]: [startDate, endDate] },
-        },
-      });
-      const activeUsers = Math.max(postUserCount, reactionUserCount);
+      const trainingMetrics = await this.prepareTrainingManagementMetrics(reportType, prevStartDate, prevEndDate);
 
       return {
-        newPosts,
-        totalReactions,
-        activeUsers,
+        prevStartDate,
+        prevEndDate,
+        userActivity: {
+          totalUsers: userActivity.totalUsers,
+          loginActiveUsers: userActivity.loginActiveUsers,
+          newUsers: userActivity.newUsers,
+          loginCount: userActivity.loginCount,
+        },
+        learningStats: {
+          totalLearningDuration: learningStats.totalLearningDuration,
+          activeLearners: learningStats.activeLearners,
+          courseCompletions: learningStats.courseCompletions,
+        },
+        examStats: {
+          totalParticipants: examStats.totalParticipants,
+          avgScore: examStats.avgScore,
+          avgPassRate: examStats.avgPassRate,
+        },
+        trainingManagementMetrics: {
+          trainingCoverageRate: trainingMetrics.trainingCoverageRate,
+          courseCompletionRate: trainingMetrics.courseCompletionRate,
+          avgLearningDurationPerPerson: trainingMetrics.avgLearningDurationPerPerson,
+          learningComplianceRate: trainingMetrics.learningComplianceRate,
+        },
       };
     } catch (error) {
-      console.error('[SiteAnalysisReportService] Failed to prepare community stats:', error);
-      return {
-        newPosts: 0,
-        totalReactions: 0,
-        activeUsers: 0,
-      };
+      console.error('[SiteAnalysisReportService] Failed to prepare comparison data:', error);
+      return null;
     }
   }
 
@@ -686,7 +939,7 @@ class SiteAnalysisReportService {
    * 构建报告Prompt
    */
   private buildReportPrompt(reportType: string, input: WeeklyAnalysisInput): string {
-    const { startDate, endDate, userActivity, learningStats, examStats, pointStats, communityStats } = input;
+    const { startDate, endDate, userActivity, learningStats, examStats, trainingManagementMetrics, comparisonData } = input;
 
     const formatDate = (date: Date) => date.toLocaleDateString('zh-CN');
     const formatDuration = (seconds: number) => {
@@ -709,117 +962,158 @@ class SiteAnalysisReportService {
       )
       .join('\n');
 
-    // 积分来源分布文本
-    const pointSourceText = Object.entries(pointStats.issuedBySource)
-      .map(([source, amount]) => `- ${source}: ${amount}分`)
+    // 部门培训效能排名文本
+    const deptRankingText = trainingManagementMetrics.departmentRanking
+      .map((r) => `${r.rank}. ${r.department} - 综合得分: ${(r.compositeScore * 100).toFixed(1)}, 完成率: ${(r.completionRate * 100).toFixed(1)}%, 通过率: ${(r.passRate * 100).toFixed(1)}%, 人均时长: ${formatDuration(r.avgDuration)}`)
       .join('\n');
 
-    return `# 全站数据分析报告生成任务 - ${reportType === 'weekly' ? '周报' : reportType === 'monthly' ? '月报' : '季报'}
+    // 预警学员名单文本
+    const atRiskText = trainingManagementMetrics.atRiskLearners
+      .map((u) => `- ${u.userName} (${u.department}): ${u.reason}`)
+      .join('\n');
+
+    // 环比数据文本
+    let comparisonText = '暂无上一周期对比数据';
+    if (comparisonData) {
+      const prevPeriodLabel = `${formatDate(comparisonData.prevStartDate)} 至 ${formatDate(comparisonData.prevEndDate)}`;
+      const currDuration = learningStats.totalLearningDuration;
+      const prevDuration = comparisonData.learningStats.totalLearningDuration;
+      const durationChange = prevDuration > 0 ? ((currDuration - prevDuration) / prevDuration * 100).toFixed(1) : 'N/A';
+
+      const currLearners = learningStats.activeLearners;
+      const prevLearners = comparisonData.learningStats.activeLearners;
+      const learnersChange = prevLearners > 0 ? ((currLearners - prevLearners) / prevLearners * 100).toFixed(1) : 'N/A';
+
+      const currCoverage = trainingManagementMetrics.trainingCoverageRate;
+      const prevCoverage = comparisonData.trainingManagementMetrics.trainingCoverageRate;
+      const coverageChange = prevCoverage > 0 ? ((currCoverage - prevCoverage) / prevCoverage * 100).toFixed(1) : 'N/A';
+
+      const currCompletion = trainingManagementMetrics.courseCompletionRate;
+      const prevCompletion = comparisonData.trainingManagementMetrics.courseCompletionRate;
+      const completionChange = prevCompletion > 0 ? ((currCompletion - prevCompletion) / prevCompletion * 100).toFixed(1) : 'N/A';
+
+      comparisonText = `上一周期 (${prevPeriodLabel}) 数据对比：\n` +
+        `- 登录活跃人数: ${comparisonData.userActivity.loginActiveUsers} → ${userActivity.loginActiveUsers} (${learnersChange !== 'N/A' ? (parseFloat(learnersChange) >= 0 ? '+' : '') + learnersChange + '%' : 'N/A'})\n` +
+        `- 总学习时长: ${formatDuration(prevDuration)} → ${formatDuration(currDuration)} (${durationChange !== 'N/A' ? (parseFloat(durationChange) >= 0 ? '+' : '') + durationChange + '%' : 'N/A'})\n` +
+        `- 活跃学习人数: ${comparisonData.learningStats.activeLearners} → ${learningStats.activeLearners}\n` +
+        `- 课程完成数: ${comparisonData.learningStats.courseCompletions} → ${learningStats.courseCompletions}\n` +
+        `- 培训覆盖率: ${(prevCoverage * 100).toFixed(1)}% → ${(currCoverage * 100).toFixed(1)}% (${coverageChange !== 'N/A' ? (parseFloat(coverageChange) >= 0 ? '+' : '') + coverageChange + '%' : 'N/A'})\n` +
+        `- 课程完成率: ${(prevCompletion * 100).toFixed(1)}% → ${(currCompletion * 100).toFixed(1)}% (${completionChange !== 'N/A' ? (parseFloat(completionChange) >= 0 ? '+' : '') + completionChange + '%' : 'N/A'})\n` +
+        `- 考试总参与: ${comparisonData.examStats.totalParticipants} → ${examStats.totalParticipants}\n` +
+        `- 考试平均分: ${comparisonData.examStats.avgScore.toFixed(1)} → ${examStats.avgScore.toFixed(1)}\n` +
+        `- 考试通过率: ${(comparisonData.examStats.avgPassRate * 100).toFixed(1)}% → ${(examStats.avgPassRate * 100).toFixed(1)}%\n` +
+        `- 学习达标率: ${(comparisonData.trainingManagementMetrics.learningComplianceRate * 100).toFixed(1)}% → ${(trainingManagementMetrics.learningComplianceRate * 100).toFixed(1)}%`;
+    }
+
+    return `# 全站培训效果分析报告生成任务 - ${reportType === 'weekly' ? '周报' : reportType === 'monthly' ? '月报' : '季报'}
 
 ## 统计时间范围
 ${formatDate(startDate)} 至 ${formatDate(endDate)}
 
-## 一、用户活跃度分析
-- 总用户数: ${userActivity.totalUsers}人
-- 周期内活跃用户: ${userActivity.activeUsers}人
+## 一、培训参与与覆盖分析
+- 总员工数: ${userActivity.totalUsers}人
+- 周期内登录活跃: ${userActivity.loginActiveUsers}人
+- 周期内学习活跃: ${userActivity.learningActiveUsers}人（有实际学习行为）
+- 培训覆盖率: ${(trainingManagementMetrics.trainingCoverageRate * 100).toFixed(1)}%
 - 新注册用户: ${userActivity.newUsers}人
 - 登录次数: ${userActivity.loginCount}次
-- 平均会话时长: ${userActivity.avgSessionDuration}分钟
-- 每日活跃用户趋势: ${userActivity.dau.join(', ')}
+- 平均会话时长: ${userActivity.avgSessionDuration.toFixed(1)}分钟
+- 每日登录活跃用户趋势: ${userActivity.dau.join(', ')}
 
-## 二、课程学习分析
+## 二、学习效果与完成度分析
 - 总学习时长: ${formatDuration(learningStats.totalLearningDuration)}
 - 学习会话数: ${learningStats.totalSessions}次
 - 平均单次学习时长: ${formatDuration(learningStats.avgSessionDuration)}
 - 课程完成数: ${learningStats.courseCompletions}个
+- 课程完成率: ${(trainingManagementMetrics.courseCompletionRate * 100).toFixed(1)}%
 - 活跃学习人数: ${learningStats.activeLearners}人
+- 人均学习时长: ${formatDuration(trainingManagementMetrics.avgLearningDurationPerPerson)}
+- 学习达标率: ${(trainingManagementMetrics.learningComplianceRate * 100).toFixed(1)}%
 
 ### 热门课程TOP5
-${learningStats.topCourses.map((c, i) => 
+${learningStats.topCourses.map((c, i) =>
   `${i + 1}. ${c.courseName} - ${c.learnerCount}人学习, ${formatDuration(c.totalDuration)}`
 ).join('\n')}
 
 ### 分部门学习统计
 ${deptLearningText || '暂无数据'}
 
-## 三、考试情况分析
+## 三、培训考核与达标分析
 - 周期内考试数: ${examStats.totalExams}场
-- 总参与人次: ${examStats.totalParticipants}人次
+- 应考人数: ${userActivity.totalUsers}人
+- 实考人数: ${examStats.totalParticipants}人次
+- 缺考人数: ${trainingManagementMetrics.examAbsenceCount}人
+- 考试参考率: ${(trainingManagementMetrics.examAttendanceRate * 100).toFixed(1)}%
 - 平均分数: ${examStats.avgScore.toFixed(1)}分
 - 平均通过率: ${(examStats.avgPassRate * 100).toFixed(1)}%
 
 ### 各考试详细数据
-${examStats.examDetails.map(e => 
+${examStats.examDetails.map(e =>
   `- ${e.examName}: ${e.participantCount}人参与, 平均分${e.avgScore.toFixed(1)}, 通过率${(e.passRate * 100).toFixed(1)}%`
 ).join('\n') || '暂无数据'}
 
 ### 分部门考试统计
 ${deptExamText || '暂无数据'}
 
-## 四、积分激励分析
-- 周期内发放积分: ${pointStats.totalIssued}分
-- 周期内消费积分: ${pointStats.totalSpent}分
-- 积分订单数: ${pointStats.orderCount}单
-- 活跃参与用户: ${pointStats.activeUsers}人
+## 四、部门培训效能对比排名
+${deptRankingText || '暂无数据'}
 
-### 积分来源分布
-${pointSourceText || '暂无数据'}
+## 五、培训进度预警名单
+${atRiskText || '暂无需要预警的学员'}
 
-## 五、社区互动分析
-- 新帖子数: ${communityStats.newPosts}个
-- 总互动数: ${communityStats.totalReactions}次
-- 活跃用户: ${communityStats.activeUsers}人
+## 六、环比数据对比
+${comparisonText}
 
 ## 任务要求
-请基于以上全站运营数据，生成一份专业的数据分析${reportType === 'weekly' ? '周报' : reportType === 'monthly' ? '月报' : '季报'}。报告必须包含以下内容，并以JSON格式输出：
+请基于以上企业培训数据，生成一份面向培训管理团队的全站培训效果分析${reportType === 'weekly' ? '周报' : reportType === 'monthly' ? '月报' : '季报'}。报告必须包含以下内容，并以JSON格式输出：
 
 ### 1. 执行摘要
-- 本周关键指标概览
-- 与上周对比的核心变化（估算）
-- 需要关注的重要发现
+- 本期培训关键指标概览
+- 与上一周期的真实数据对比（变化幅度）
+- 需要培训管理团队关注的核心发现
 
-### 2. 用户活跃度分析
-- 活跃用户趋势分析
-- 新用户增长情况
-- 用户留存情况评估
+### 2. 培训参与与覆盖分析
+- 培训覆盖率分析（有学习记录人数占总员工比例）
+- 登录活跃 vs 学习活跃差异分析（识别"登录但未学习"的情况）
+- 新员工培训接入情况
 
-### 3. 学习情况深度分析
-- 学习时长和参与度分析
-- 热门课程分析
+### 3. 学习效果与完成度分析
+- 学习时长与参与度分析
+- 课程完成率与达标率分析
+- 热门课程与冷门课程分析
 - 学习行为模式洞察
 
-### 4. 考试效果评估
-- 整体考试通过情况
+### 4. 培训考核与达标分析
+- 考试参与情况（应考/实考/缺考人数及参考率）
 - 各部门考试表现对比
-- 考试质量分析
+- 考核质量与难度分析
 
-### 5. 积分激励效果
-- 积分发放和使用情况
-- 激励效果评估
-- 优化建议
+### 5. 部门培训效能对比
+- 各部门综合效能排名及得分
+- 优势部门经验总结
+- 落后部门原因分析与改进建议
 
-### 6. 部门对比分析
-- 各部门综合表现排名
-- 优势部门和需要关注的部门
-- 部门间差异分析
+### 6. 培训风险与合规预警
+- 培训进度滞后的学员/部门
+- 缺考风险预警
+- 学习合规不达标预警
 
-### 7. 问题识别与风险预警
-- 发现的问题和异常
-- 潜在风险预警
-- 需要关注的数据指标
+### 7. 培训管理行动建议
+- 短期行动（本周内可执行，如：通知缺考人员补考、提醒零学习记录员工）
+- 中期优化（本月内推进，如：调整课程内容、增加培训频次）
+- 长期规划（季度层面，如：建立培训激励机制、优化课程体系）
 
-### 8. 运营建议
-- 短期行动建议（本周内）
-- 中期优化建议（本月内）
-- 长期战略规划建议
+### 8. 需要跟进的人员名单
+- 学习时长为0或未达标的学员
+- 缺考或考试未通过的学员
+- 具体跟进建议（通知部门主管、安排一对一辅导等）
 
-### 9. 完整报告内容
-以Markdown格式编写完整的、可直接展示给管理员的数据分析报告正文，包含：
+### 9. 完整报告正文
+以Markdown格式编写完整的、可直接展示给培训管理团队的报告正文，包含：
 - 专业的标题和概述
 - 详细的数据分析（使用表格展示关键数据）
-- 可视化图表的文字描述
-- 具体的建议和行动项
-- 下周重点关注事项
+- 具体建议和行动项
+- 下期重点关注事项
 
 ## 输出格式要求
 必须严格按照以下JSON格式输出：
@@ -833,29 +1127,33 @@ ${pointSourceText || '暂无数据'}
       "highlights": ["亮点1", "亮点2"],
       "concerns": ["关注点1", "关注点2"]
     },
-    "userActivity": {
-      "activeUsers": ${userActivity.activeUsers},
-      "newUsers": ${userActivity.newUsers},
-      "trend": "趋势分析"
+    "participation": {
+      "trainingCoverageRate": ${trainingManagementMetrics.trainingCoverageRate},
+      "loginActive": ${userActivity.loginActiveUsers},
+      "learningActive": ${userActivity.learningActiveUsers},
+      "newUsers": ${userActivity.newUsers}
     },
     "learning": {
       "totalDuration": ${learningStats.totalLearningDuration},
-      "engagement": "参与度分析",
+      "completionRate": ${trainingManagementMetrics.courseCompletionRate},
+      "complianceRate": ${trainingManagementMetrics.learningComplianceRate},
+      "avgDurationPerPerson": ${trainingManagementMetrics.avgLearningDurationPerPerson},
       "topCourses": ${JSON.stringify(learningStats.topCourses.map(c => ({ name: c.courseName, learners: c.learnerCount })))}
     },
     "exam": {
       "totalExams": ${examStats.totalExams},
+      "attendanceRate": ${trainingManagementMetrics.examAttendanceRate},
+      "absenceCount": ${trainingManagementMetrics.examAbsenceCount},
       "avgPassRate": ${examStats.avgPassRate},
       "overall": "整体评估"
     },
-    "points": {
-      "totalIssued": ${pointStats.totalIssued},
-      "effectiveness": "激励效果",
-      "suggestions": ["建议1", "建议2"]
+    "departmentRanking": ${JSON.stringify(trainingManagementMetrics.departmentRanking)},
+    "atRiskLearners": ${JSON.stringify(trainingManagementMetrics.atRiskLearners)},
+    "comparison": {
+      "coverageChange": "${comparisonData ? ((trainingManagementMetrics.trainingCoverageRate - comparisonData.trainingManagementMetrics.trainingCoverageRate) * 100).toFixed(1) + '%' : 'N/A'}",
+      "completionChange": "${comparisonData ? ((trainingManagementMetrics.courseCompletionRate - comparisonData.trainingManagementMetrics.courseCompletionRate) * 100).toFixed(1) + '%' : 'N/A'}",
+      "complianceChange": "${comparisonData ? ((trainingManagementMetrics.learningComplianceRate - comparisonData.trainingManagementMetrics.learningComplianceRate) * 100).toFixed(1) + '%' : 'N/A'}"
     },
-    "departmentRanking": [
-      { "department": "部门名", "score": 85, "rank": 1 }
-    ],
     "risks": [{ "type": "风险类型", "description": "描述", "severity": "high/medium/low" }],
     "recommendations": {
       "shortTerm": ["短期建议1"],
@@ -868,13 +1166,15 @@ ${pointSourceText || '暂无数据'}
 
 ## 重要提示
 1. 报告要专业、数据驱动，避免空泛的套话
-2. 分析要有深度，不仅描述数据，更要解释原因
-3. 建议要切实可行，任务要具体明确
-4. 风险预警要准确，不要过度敏感
+2. 分析要有深度，不仅描述数据，更要解释原因并给出培训管理视角的洞察
+3. 建议要切实可行，任务要具体明确，适合培训管理团队执行
+4. 风险预警要准确，不要过度敏感，聚焦培训进度和合规问题
 5. 确保JSON格式完全正确，没有语法错误
-6. 报告内容要适合管理员阅读，语言正式、专业
+6. 报告内容面向培训管理团队和人力资源部门，语言正式、专业
+7. 所有对比数据必须使用提供的环比真实数据，不要估算
+8. 报告中不得出现"运营""平台运营"等词汇，统一使用"培训管理""培训效果"等表述
 
-现在开始生成全站数据分析${reportType === 'weekly' ? '周报' : reportType === 'monthly' ? '月报' : '季报'}：`;
+现在开始生成全站培训效果分析${reportType === 'weekly' ? '周报' : reportType === 'monthly' ? '月报' : '季报'}：`;
   }
 
   /**
@@ -899,7 +1199,7 @@ ${pointSourceText || '暂无数据'}
             messages: [
               {
                 role: 'system',
-                content: '你是一位资深的数据分析师和培训平台运营专家，擅长分析教育培训平台的运营数据并生成专业的数据分析报告。你的报告专业、有针对性，能够帮助管理员了解平台运营情况，制定有效的运营策略。',
+                content: '你是一位资深的企业培训管理顾问，擅长从培训效果评估、学习行为分析和组织发展视角解读数据。你的报告面向培训管理团队和人力资源部门，帮助他们了解培训项目的执行效果、识别培训短板、制定针对性的培训管理行动方案。报告中不得使用"运营""平台运营"等词汇，统一使用"培训管理""培训效果"等表述。',
               },
               {
                 role: 'user',

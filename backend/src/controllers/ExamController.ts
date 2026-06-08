@@ -699,37 +699,50 @@ export class ExamController {
       const score = (correctAnswers / questions.length) * 100;
       const passed = score >= exam.passingScore;
       
-      // 3. 查找或创建用户的考试结果记录
-      let examResult = await ExamResult.findOne({
-        where: {
-          examId: exam.id,
-          userId: req.user?.id
+      // 3. 在事务中查找并锁定用户的考试结果记录，防止并发提交导致重复积分。
+      // SELECT FOR UPDATE 确保并发请求串行执行，wasPassed 读取准确。
+      // exam_results 表的 uk_exam_results_exam_user 唯一约束 + PointService 的
+      // uk_point_logs_user_source 唯一约束形成双重兜底保护。
+      const t = await sequelize.transaction();
+      let examResult;
+      let wasPassed = false;
+
+      try {
+        examResult = await ExamResult.findOne({
+          where: { examId: exam.id, userId: req.user?.id },
+          transaction: t,
+          lock: t.LOCK.UPDATE
+        });
+
+        wasPassed = examResult?.isPassed || false;
+
+        if (examResult) {
+          // 更新现有记录，不重复增加考试次数（已在startExam或consumeExamAttempt中增加）
+          await examResult.update({
+            score,
+            isPassed: passed,
+            answers: answers, // 保存用户的答案
+            durationUsed: durationUsed || 0 // 保存考试用时（秒）
+          }, { transaction: t });
+        } else {
+          // 创建新记录，设置尝试次数为1（首次提交）
+          examResult = await ExamResult.create({
+            examId: exam.id,
+            userId: req.user?.id,
+            score,
+            isPassed: passed,
+            attemptNumber: 1,
+            answers: answers, // 保存用户的答案
+            durationUsed: durationUsed || 0 // 保存考试用时（秒）
+          }, { transaction: t });
         }
-      });
-      
-      const wasPassed = examResult?.isPassed || false;
-      
-      if (examResult) {
-        // 更新现有记录，不重复增加考试次数（已在startExam或consumeExamAttempt中增加）
-        await examResult.update({
-          score,
-          isPassed: passed,
-          answers: answers, // 保存用户的答案
-          durationUsed: durationUsed || 0 // 保存考试用时（秒）
-        });
-      } else {
-        // 创建新记录，设置尝试次数为1（首次提交）
-        examResult = await ExamResult.create({
-          examId: exam.id,
-          userId: req.user?.id,
-          score,
-          isPassed: passed,
-          attemptNumber: 1,
-          answers: answers, // 保存用户的答案
-          durationUsed: durationUsed || 0 // 保存考试用时（秒）
-        });
+
+        await t.commit();
+      } catch (error) {
+        await t.rollback();
+        throw error;
       }
-      
+
       // 4. 考试通过时发放积分（只有首次通过时发放）
       console.log(`[ExamController] submitExam: passed=${passed}, wasPassed=${wasPassed}, examId=${exam.id}, userId=${req.user?.id}`);
       if (passed && !wasPassed) {
@@ -1180,11 +1193,15 @@ export class ExamController {
       // Get course-specific folder ID if courseId is provided
       let courseFolderId: string | null = null;
       let course: any = null;
+      let courseTitle: string = '';
       if (courseId) {
         course = await Course.findByPk(courseId);
         if (course) {
           courseFolderId = course.ksFolderId;
+          // 获取课程标题，支持 Sequelize 模型实例和普通对象
+          courseTitle = course.get ? course.get('title') : course.title;
           console.log('Found course folder ID:', courseFolderId);
+          console.log('Found course title:', courseTitle);
         }
 
         // Validate that courseFolderId exists for the course
@@ -1197,14 +1214,20 @@ export class ExamController {
         clearTimeout(timeout);
         return res.status(400).json({ message: 'CourseId is required for AI question generation' });
       }
-      
+
       // 获取文件夹下所有文档的 chunks
       console.log('Getting all chunks from course folder:', courseFolderId);
+      console.log('Course name:', courseTitle);
       let chunks: any[] = [];
-      
+
       try {
         // Step 1: 获取文件夹下的所有文档
-        const folderContents = await knowledgeStackService.listFolderContents(courseFolderId);
+        // 传递 courseTitle 作为 folderName 以优化文件夹查找
+        const folderContents = await knowledgeStackService.listFolderContents(
+          courseFolderId,
+          undefined,
+          courseTitle
+        );
         console.log(`Found ${folderContents.items?.length || 0} items in folder`);
         console.log(`Folder contents items:`, JSON.stringify(folderContents.items?.map((i: any) => ({ id: i.id, name: i.name, type: i.type, part_type: i.part_type })), null, 2));
 

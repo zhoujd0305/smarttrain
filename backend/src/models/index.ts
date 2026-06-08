@@ -217,9 +217,11 @@ const testConnection = async () => {
   }
 };
 
-testConnection();
+// testConnection() 已移至 app.ts，避免循环依赖
+// 模型文件加载完毕后再执行数据库连接和 associate
 
 export default sequelize;
+export { testConnection };
 export { sequelize, Op };
 
 export { default as Task } from './Task';

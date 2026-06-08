@@ -134,9 +134,9 @@ export interface NotificationMsg {
 }
 
 export interface UserStats {
-  totalLearningHours: number;
+  totalLearningMinutes: number;
   avgExamScore: number;
-  learningRank?: number; 
+  learningRank?: number;
 }
 
 export interface UserProfile {

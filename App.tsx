@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import VideoCreation from './pages/VideoCreation';
 import CourseLearning from './pages/CourseLearning';
 import ExamCenter from './pages/ExamCenter';
@@ -31,7 +31,13 @@ const App: React.FC = () => {
   const [showLogin, setShowLogin] = useState<boolean>(true);
   const [currentTab, setCurrentTab] = useState<Tab>('course-learning');
   const [personalTab, setPersonalTab] = useState<'overview' | 'messages'>('overview');
-  
+
+  // 登录后系统公告弹窗状态
+  const [announcementModalOpen, setAnnouncementModalOpen] = useState(false);
+  const [unreadAnnouncements, setUnreadAnnouncements] = useState<any[]>([]);
+  const [acknowledgingAnnouncements, setAcknowledgingAnnouncements] = useState(false);
+  const hasCheckedAnnouncementsRef = useRef(false);
+
   // 从 URL 参数读取初始标签页
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
@@ -119,6 +125,47 @@ const App: React.FC = () => {
       fetchUnreadCount();
     }
   }, [isAuthenticated, fetchUnreadCount]);
+
+  // 登录后检测未读系统公告
+  useEffect(() => {
+    if (isAuthenticated &&
+        sessionStorage.getItem('justLoggedIn') === 'true' &&
+        !hasCheckedAnnouncementsRef.current) {
+
+      hasCheckedAnnouncementsRef.current = true;
+      sessionStorage.removeItem('justLoggedIn');
+
+      const fetchUnreadAnnouncements = async () => {
+        try {
+          const data = await notificationApi.getNotifications(1, 50, 'announcement', true, true);
+          if (data.notifications && data.notifications.length > 0) {
+            setUnreadAnnouncements(data.notifications);
+            setAnnouncementModalOpen(true);
+          }
+        } catch (err) {
+          console.error('Failed to fetch unread announcements:', err);
+        }
+      };
+
+      fetchUnreadAnnouncements();
+    }
+  }, [isAuthenticated]);
+
+  // 确认已读所有公告
+  const handleAcknowledgeAnnouncements = async () => {
+    try {
+      setAcknowledgingAnnouncements(true);
+      await notificationApi.markAllAsRead('announcement');
+      setAnnouncementModalOpen(false);
+      setUnreadAnnouncements([]);
+      await fetchUnreadCount();
+    } catch (err) {
+      console.error('Failed to acknowledge announcements:', err);
+      alert('标记已读失败，请稍后重试');
+    } finally {
+      setAcknowledgingAnnouncements(false);
+    }
+  };
 
   // Switch between login and register pages
   const handleRegisterClick = () => {
@@ -582,6 +629,64 @@ const App: React.FC = () => {
         
         {/* Global Task Layer for Task Monitors */}
         <GlobalTaskLayer />
+
+        {/* 登录后系统公告弹窗 */}
+        {announcementModalOpen && unreadAnnouncements.length > 0 && (
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4"
+            style={{ backgroundColor: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}
+          >
+            <div className="bg-white rounded-2xl w-full max-w-xl max-h-[85vh] flex flex-col shadow-2xl">
+              {/* 头部 */}
+              <div className="flex items-center justify-between p-5 border-b border-gray-100 shrink-0">
+                <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+                  <i className="fas fa-bullhorn text-orange-500"></i>
+                  系统公告（{unreadAnnouncements.length}条未读）
+                </h3>
+              </div>
+
+              {/* 公告列表 */}
+              <div className="flex-1 overflow-y-auto p-5 space-y-4">
+                {unreadAnnouncements.map((ann) => (
+                  <div
+                    key={ann.id}
+                    className="bg-orange-50/50 rounded-xl p-4 border border-orange-100"
+                  >
+                    <h4 className="text-sm font-bold text-gray-900 mb-2">
+                      {ann.title}
+                    </h4>
+                    <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">
+                      {ann.content}
+                    </p>
+                    <p className="text-xs text-gray-400 mt-2">{ann.timestamp}</p>
+                  </div>
+                ))}
+              </div>
+
+              {/* 底部按钮 */}
+              <div className="p-4 border-t border-gray-100 shrink-0">
+                <button
+                  onClick={handleAcknowledgeAnnouncements}
+                  disabled={acknowledgingAnnouncements}
+                  className={`w-full py-2.5 rounded-lg font-medium transition-colors text-white ${
+                    acknowledgingAnnouncements
+                      ? 'bg-gray-400 cursor-not-allowed'
+                      : 'bg-[#c41e3a] hover:bg-[#a31830]'
+                  }`}
+                >
+                  {acknowledgingAnnouncements ? (
+                    <span className="flex items-center justify-center gap-2">
+                      <i className="fas fa-spinner fa-spin"></i>
+                      处理中...
+                    </span>
+                  ) : (
+                    '我知道了'
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
     </div>
   );
 };

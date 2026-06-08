@@ -6,6 +6,7 @@ import QuestionConfigPanel from './QuestionConfigPanel';
 import TaskMonitor from './TaskMonitor';
 import QuestionPreview from './QuestionPreview';
 import { useTask } from '../context/TaskContext';
+import QuestionImportDialog from './QuestionImportDialog';
 
 import { knowledgeStackService } from '../services/knowledgeStackService';
 
@@ -182,6 +183,7 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
   const [generatedBankQuestions, setGeneratedBankQuestions] = useState<any[]>([]);
   const [showGenerateQuestionsModal, setShowGenerateQuestionsModal] = useState(false);
   const [showAddBankQuestionModal, setShowAddBankQuestionModal] = useState(false);
+  const [showImportDialog, setShowImportDialog] = useState(false);
   const [newBankQuestion, setNewBankQuestion] = useState<Question>({
     id: '',
     text: '',
@@ -1584,14 +1586,18 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
       
       // 后台同步题库列表
       await fetchQuestionBanksByCourse();
-      
+
+      // 清除题目列表缓存，确保后续请求不命中旧数据
+      clearRequestCache('/question-banks');
+
       alert('题目删除成功！');
     } catch (error) {
       console.error('Failed to remove question from bank:', error);
       // 出错时重新加载题库数据
+      clearRequestCache('/question-banks');
       await fetchQuestionBanksByCourse();
       if (selectedQuestionType) {
-        loadBankQuestions(selectedQuestionBank.id, selectedQuestionType);
+        loadBankQuestions(selectedQuestionBank.id, selectedQuestionType, true);
       }
       alert('删除题目失败，请重试。');
     }
@@ -3781,6 +3787,15 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                       <i className="fas fa-plus"></i>
                       手动添加题目
                     </button>
+
+                    <button
+                      onClick={() => setShowImportDialog(true)}
+                      className="w-full py-2 px-4 rounded-md text-sm font-medium flex items-center justify-center gap-2 transition-all hover:-translate-y-0.5"
+                      style={{ background: 'white', border: '1px solid #c41e3a', color: '#c41e3a' }}
+                    >
+                      <i className="fas fa-file-import"></i>
+                      批量导入题目
+                    </button>
                   </div>
                 </div>
                 
@@ -4676,6 +4691,33 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
               </div>
             </div>
           </div>
+        )}
+
+        {/* 批量导入题目对话框 */}
+        {showImportDialog && selectedQuestionBank && (
+          <QuestionImportDialog
+            open={showImportDialog}
+            onClose={() => setShowImportDialog(false)}
+            bankId={selectedQuestionBank.id}
+            bankName={selectedQuestionBank.name}
+            onImportSuccess={async () => {
+              // 1. 刷新当前题型题目列表
+              if (selectedQuestionType && selectedQuestionBank) {
+                loadBankQuestions(selectedQuestionBank.id, selectedQuestionType, true);
+              }
+              // 2. 刷新题库列表（获取最新 questionStats）
+              await fetchQuestionBanksByCourse();
+              // 3. 重新获取当前题库详情，同步更新 selectedQuestionBank
+              if (selectedQuestionBank) {
+                try {
+                  const updatedBank = await questionBankApi.getQuestionBankById(selectedQuestionBank.id);
+                  setSelectedQuestionBank(updatedBank);
+                } catch (err) {
+                  console.error('刷新题库详情失败:', err);
+                }
+              }
+            }}
+          />
         )}
       </div>
     </div>

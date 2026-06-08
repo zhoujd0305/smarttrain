@@ -8,7 +8,7 @@ import fs from 'fs';
 import https from 'https';
 import compression from 'compression';
 import { Server } from 'socket.io';
-import sequelize from './models';
+import sequelize, { testConnection } from './models';
 import userRoutes from './routes/userRoutes';
 import courseRoutes from './routes/courseRoutes';
 import examRoutes from './routes/examRoutes';
@@ -28,7 +28,7 @@ import systemLogRoutes from './routes/systemLogRoutes';
 import examAnalysisReportRoutes from './routes/examAnalysisReportRoutes';
 import siteAnalysisReportRoutes from './routes/siteAnalysisReportRoutes';
 import siteDataDashboardRoutes from './routes/siteDataDashboardRoutes';
-import presenceRoutes from './routes/presenceRoutes';
+// import presenceRoutes from './routes/presenceRoutes';
 import { initializeData } from './utils/initializeData';
 import { setupCronJobs } from './utils/cronJobs';
 
@@ -129,7 +129,7 @@ app.use('/api/system-logs', systemLogRoutes);
 app.use('/api/exam-analysis-reports', examAnalysisReportRoutes);
 app.use('/api/site-analysis-reports', siteAnalysisReportRoutes);
 app.use('/api/site-data-dashboard', siteDataDashboardRoutes);
-app.use('/api/presence', presenceRoutes);
+// app.use('/api/presence', presenceRoutes); // 在席检测已注释掉
 
 // Error handling middleware
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
@@ -146,6 +146,9 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 // Sync database and start server
 const startServer = async () => {
   try {
+    // Initialize database connection and model associations
+    await testConnection();
+
     // Initialize default data (admin user and departments)
     await initializeData();
     
@@ -155,9 +158,9 @@ const startServer = async () => {
     // Setup cron jobs for automated tasks
     setupCronJobs();
 
-    // Start presence guard scheduler
-    const { startPresenceScheduler } = await import('./utils/presenceScheduler');
-    startPresenceScheduler();
+    // 在席检测已注释掉
+    // const { startPresenceScheduler } = await import('./utils/presenceScheduler');
+    // startPresenceScheduler();
 
     // Start HTTPS server only
     const HTTPS_PORT = parseInt(process.env.HTTPS_PORT || '8921', 10);

@@ -106,36 +106,55 @@ class PointService {
   /**
    * 课程完成获取积分
    * 完成学习：当用户某门课程的学习进度达到100%时，获得配置中的积分
+   *
+   * 防重复策略：利用数据库唯一约束 uk_point_logs_user_source，在事务中直接插入。
+   * 如果并发请求同时到达，只有一个能成功插入，另一个会收到唯一约束冲突错误。
    */
   async earnPointsForCourseCompletion(userId: string, courseId: string, courseName: string): Promise<{ success: boolean; balance: number; error?: string }> {
     console.log(`[PointService] earnPointsForCourseCompletion called: userId=${userId}, courseId=${courseId}, courseName=${courseName}`);
-    
+
     const rewardPoints = await this.getConfigValue('COURSE_COMPLETE');
-    console.log(`[PointService] rewardPoints from config: ${rewardPoints}`);
-
-    const existingLog = await PointLog.findOne({
-      where: {
-        userId: userId,
-        type: 'EARN',
-        sourceType: 'COURSE',
-        sourceId: courseId
-      }
-    });
-    console.log(`[PointService] existingLog: ${existingLog ? 'found' : 'not found'}`);
-
-    if (existingLog) {
-      return { success: false, balance: 0, error: '该课程已获取过积分' };
+    if (rewardPoints <= 0) {
+      return { success: false, balance: 0, error: '课程完成积分配置为0或未配置' };
     }
 
-    console.log(`[PointService] Calling changePoints with amount=${rewardPoints}`);
-    return this.changePoints({
-      userId: userId,
-      amount: rewardPoints,
-      type: 'EARN',
-      sourceType: 'COURSE',
-      sourceId: courseId,
-      description: `完成课程《${courseName}》，获得${rewardPoints}积分`
-    });
+    const t = await sequelize.transaction();
+    try {
+      // 锁定用户行，防止并发修改积分余额
+      const user = await User.findByPk(userId, { transaction: t, lock: t.LOCK.UPDATE });
+      if (!user) {
+        throw new Error('用户不存在');
+      }
+
+      const newBalance = user.pointBalance + rewardPoints;
+
+      // 直接插入积分流水；如果同一用户同一课程的 EARN 记录已存在，
+      // 数据库唯一约束 uk_point_logs_user_source 会抛出冲突错误
+      await PointLog.create({
+        userId,
+        type: 'EARN',
+        amount: rewardPoints,
+        balanceSnapshot: newBalance,
+        sourceType: 'COURSE',
+        sourceId: courseId,
+        description: `完成课程《${courseName}》，获得${rewardPoints}积分`
+      }, { transaction: t });
+
+      // 更新用户积分余额
+      await user.update({ pointBalance: newBalance }, { transaction: t });
+
+      await t.commit();
+      console.log(`[PointService] Course completion points awarded: userId=${userId}, balance=${newBalance}`);
+      return { success: true, balance: newBalance };
+    } catch (error: any) {
+      await t.rollback();
+      if (error.name === 'SequelizeUniqueConstraintError') {
+        console.log(`[PointService] Duplicate course completion blocked: userId=${userId}, courseId=${courseId}`);
+        return { success: false, balance: 0, error: '该课程已获取过积分' };
+      }
+      console.error(`[PointService] earnPointsForCourseCompletion error:`, error);
+      return { success: false, balance: 0, error: error.message };
+    }
   }
 
   /**
@@ -143,12 +162,16 @@ class PointService {
    * 考试通过：按配置中的总积分，获得对应比例的积分（最多保留两位小数）
    * 例如：配置为20分，学员考了85分，则获得20*85/100=17积分
    * 考试不通过时不获得积分
+   *
+   * 防重复策略：利用数据库唯一约束 uk_point_logs_user_source，在事务中直接插入。
    */
   async earnPointsForExamCompletion(userId: string, examId: string, score: number, passingScore: number, examName: string): Promise<{ success: boolean; balance: number; error?: string }> {
     console.log(`[PointService] earnPointsForExamCompletion called: userId=${userId}, examId=${examId}, score=${score}, passingScore=${passingScore}`);
-    
+
     const maxPoints = await this.getConfigValue('EXAM_PASS');
-    console.log(`[PointService] maxPoints from config: ${maxPoints}`);
+    if (maxPoints <= 0) {
+      return { success: false, balance: 0, error: '考试通过积分配置为0或未配置' };
+    }
 
     if (score < passingScore) {
       return { success: false, balance: 0, error: '考试未通过，无法获取积分' };
@@ -156,68 +179,94 @@ class PointService {
 
     const rewardPoints = parseFloat(((maxPoints * score) / 100).toFixed(2));
 
-    const existingLog = await PointLog.findOne({
-      where: {
-        userId: userId,
+    const t = await sequelize.transaction();
+    try {
+      const user = await User.findByPk(userId, { transaction: t, lock: t.LOCK.UPDATE });
+      if (!user) {
+        throw new Error('用户不存在');
+      }
+
+      const newBalance = user.pointBalance + rewardPoints;
+
+      await PointLog.create({
+        userId,
         type: 'EARN',
+        amount: rewardPoints,
+        balanceSnapshot: newBalance,
         sourceType: 'EXAM',
-        sourceId: examId
-      },
-      order: [['createdAt', 'DESC']]
-    });
+        sourceId: examId,
+        description: `考试《${examName}》获得${score}分，奖励${rewardPoints}积分`
+      }, { transaction: t });
 
-    if (existingLog) {
-      return { success: false, balance: 0, error: '该考试已获取过积分' };
+      await user.update({ pointBalance: newBalance }, { transaction: t });
+
+      await t.commit();
+      console.log(`[PointService] Exam completion points awarded: userId=${userId}, examId=${examId}, balance=${newBalance}`);
+      return { success: true, balance: newBalance };
+    } catch (error: any) {
+      await t.rollback();
+      if (error.name === 'SequelizeUniqueConstraintError') {
+        console.log(`[PointService] Duplicate exam completion blocked: userId=${userId}, examId=${examId}`);
+        return { success: false, balance: 0, error: '该考试已获取过积分' };
+      }
+      console.error(`[PointService] earnPointsForExamCompletion error:`, error);
+      return { success: false, balance: 0, error: error.message };
     }
-
-    return this.changePoints({
-      userId: userId,
-      amount: rewardPoints,
-      type: 'EARN',
-      sourceType: 'EXAM',
-      sourceId: examId,
-      description: `考试《${examName}》获得${score}分，奖励${rewardPoints}积分`
-    });
   }
 
   /**
    * 评论审核通过获取积分
    * 发表评论积分：当用户发表100字以上的评论并审核通过时，获得配置中的积分
+   *
+   * 防重复策略：利用数据库唯一约束 uk_point_logs_user_source，在事务中直接插入。
    */
   async earnPointsForCommentApproved(userId: string, postId: string, commentContent: string): Promise<{ success: boolean; balance: number; error?: string }> {
     console.log(`[PointService] earnPointsForCommentApproved called: userId=${userId}, postId=${postId}, contentLength=${commentContent.length}`);
-    
-    const rewardPoints = await this.getConfigValue('COMMENT_APPROVE');
-    console.log(`[PointService] rewardPoints from config: ${rewardPoints}`);
-    
-    const minContentLength = 100;
 
+    const rewardPoints = await this.getConfigValue('COMMENT_APPROVE');
+    if (rewardPoints <= 0) {
+      return { success: false, balance: 0, error: '评论积分配置为0或未配置' };
+    }
+
+    const minContentLength = 100;
     if (commentContent.length < minContentLength) {
       return { success: false, balance: 0, error: `评论内容不足${minContentLength}字，无法获得积分` };
     }
 
-    const existingLog = await PointLog.findOne({
-      where: {
-        userId: userId,
-        type: 'EARN',
-        sourceType: 'COMMUNITY',
-        sourceId: postId
+    const t = await sequelize.transaction();
+    try {
+      const user = await User.findByPk(userId, { transaction: t, lock: t.LOCK.UPDATE });
+      if (!user) {
+        throw new Error('用户不存在');
       }
-    });
 
-    if (existingLog) {
-      return { success: false, balance: 0, error: '该评论已获取过积分' };
+      const newBalance = user.pointBalance + rewardPoints;
+      const contentPreview = commentContent.length > 20 ? commentContent.substring(0, 20) + '...' : commentContent;
+
+      await PointLog.create({
+        userId,
+        type: 'EARN',
+        amount: rewardPoints,
+        balanceSnapshot: newBalance,
+        sourceType: 'COMMUNITY',
+        sourceId: postId,
+        description: `评论审核通过："${contentPreview}"，获得${rewardPoints}积分`
+      }, { transaction: t });
+
+      await user.update({ pointBalance: newBalance }, { transaction: t });
+
+      await t.commit();
+      console.log(`[PointService] Comment approval points awarded: userId=${userId}, postId=${postId}, balance=${newBalance}`);
+      return { success: true, balance: newBalance };
+    } catch (error: any) {
+      await t.rollback();
+      if (error.name === 'SequelizeUniqueConstraintError') {
+        console.log(`[PointService] Duplicate comment approval blocked: userId=${userId}, postId=${postId}`);
+        return { success: false, balance: 0, error: '该评论已获取过积分' };
+      }
+      console.error(`[PointService] earnPointsForCommentApproved error:`, error);
+      return { success: false, balance: 0, error: error.message };
     }
-
-    const contentPreview = commentContent.length > 20 ? commentContent.substring(0, 20) + '...' : commentContent;
-    return this.changePoints({
-      userId: userId,
-      amount: rewardPoints,
-      type: 'EARN',
-      sourceType: 'COMMUNITY',
-      sourceId: postId,
-      description: `评论审核通过："${contentPreview}"，获得${rewardPoints}积分`
-    });
   }
 
   /**

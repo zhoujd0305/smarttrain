@@ -378,8 +378,8 @@ const SiteAnalysisReportManager: React.FC = () => {
         {/* 页面标题 */}
         <div className="flex items-center justify-between mb-8">
           <div>
-            <h1 className="text-3xl font-bold text-gray-900">全站数据分析报告</h1>
-            <p className="text-gray-600 mt-2">查看和管理AI生成的全站数据分析报告</p>
+            <h1 className="text-3xl font-bold text-gray-900">全站培训效果分析报告</h1>
+            <p className="text-gray-600 mt-2">查看和管理AI生成的全站培训效果分析报告</p>
           </div>
           <button
             onClick={() => setIsModalOpen(true)}
@@ -421,8 +421,8 @@ const SiteAnalysisReportManager: React.FC = () => {
               <div className="w-20 h-20 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
                 <i className="fas fa-chart-line text-3xl text-gray-400"></i>
               </div>
-              <h3 className="text-lg font-medium text-gray-900 mb-2">暂无全站数据分析报告</h3>
-              <p className="text-gray-500 mb-6">点击"生成新报告"按钮创建您的第一份AI全站数据分析报告</p>
+              <h3 className="text-lg font-medium text-gray-900 mb-2">暂无全站培训效果分析报告</h3>
+              <p className="text-gray-500 mb-6">点击"生成新报告"按钮创建您的第一份AI全站培训效果分析报告</p>
               <button
                 onClick={() => setIsModalOpen(true)}
                 className="px-6 py-3 rounded-full font-medium transition-all hover:shadow-md"

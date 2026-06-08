@@ -27,8 +27,12 @@ router.post('/:id/milestone-progress', authenticateJWT, checkUserFrozen, highFre
 // User's course progress
 router.get('/:id/my-progress', authenticateJWT, checkUserFrozen, CourseController.getUserCourseProgress);
 
-// Learning session routes
+// Learning session routes (countdown mode)
 router.post('/:id/start-learning', authenticateJWT, checkUserFrozen, CourseController.startLearning);
+router.post('/:id/pause', authenticateJWT, checkUserFrozen, CourseController.pauseSession);
+router.post('/:id/resume', authenticateJWT, checkUserFrozen, CourseController.resumeSession);
+router.post('/:id/expire', authenticateJWT, checkUserFrozen, CourseController.expireSession);
+router.get('/:id/active-session', authenticateJWT, checkUserFrozen, CourseController.getActiveSession);
 router.post('/:id/finish-learning', authenticateJWT, checkUserFrozen, CourseController.finishLearning);
 
 // Course statistics routes - allow course owners and admins
@@ -54,5 +58,9 @@ router.get('/admin/sort-management', authenticateJWT, authorizeRole(['ADMIN', 'E
 router.put('/:courseId/sort-order', authenticateJWT, authorizeRole(['ADMIN', 'ENTERPRISE_ADMIN']), CourseController.updateCourseSortOrder);
 router.put('/admin/sort-order/bulk', authenticateJWT, authorizeRole(['ADMIN', 'ENTERPRISE_ADMIN']), CourseController.updateCoursesSortOrderBulk);
 router.put('/:courseId/pin', authenticateJWT, authorizeRole(['ADMIN', 'ENTERPRISE_ADMIN']), CourseController.toggleCoursePin);
+
+// Export routes
+router.get('/:id/export-participants', authenticateJWT, checkUserFrozen, CourseController.exportCourseParticipants);
+router.get('/export/training-records', authenticateJWT, authorizeRole(['ADMIN', 'ENTERPRISE_ADMIN']), CourseController.exportTrainingRecords);
 
 export default router;

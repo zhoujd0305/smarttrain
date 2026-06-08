@@ -38,6 +38,13 @@ export default defineConfig(({ mode }) => {
             changeOrigin: true,
             secure: false, // Allow self-signed certificates
           },
+          // Proxy socket.io requests to backend for real-time communication
+          '/socket.io': {
+            target: 'https://localhost:8921',
+            changeOrigin: true,
+            secure: false,
+            ws: true,
+          },
         } : undefined,
       },
       plugins: [react()],

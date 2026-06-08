@@ -7,8 +7,8 @@ import { useNotification } from '../src/context/NotificationContext';
 import LearningElf from '../src/components/LearningElf';
 import ReactionButtons from '../src/components/ReactionButtons';
 import { TagFilter, CourseTagsDisplay } from '../src/components/TagCloud';
-import { useStudyGuardContext } from '../src/modules/study-guard/StudyGuardProvider';
-import { PresenceIndicator } from '../src/modules/study-guard/PresenceIndicator';
+// import { useStudyGuardContext } from '../src/modules/study-guard/StudyGuardProvider';
+// import { PresenceIndicator } from '../src/modules/study-guard/PresenceIndicator';
 
 // API base URL for constructing image paths
 const API_BASE_URL = '';
@@ -291,11 +291,7 @@ const CustomVideoPlayer: React.FC<{ src: string; poster?: string; title: string;
 
 // --- Simple Document Viewer Component ---
 const DocumentViewer: React.FC<{ src: string; title: string; courseId: string; minStayTime: number; onScrollDepthChange?: (depth: number) => void }> = ({ src, title, courseId, minStayTime, onScrollDepthChange }) => {
-  const [zoom, setZoom] = useState(100);
   const contentRef = useRef<HTMLDivElement>(null);
-  const [isBottomReached, setIsBottomReached] = useState(false);
-  const [stayTime, setStayTime] = useState(0);
-  const stayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isCompletedRef = useRef(false);
   const currentScrollDepthRef = useRef(0);
   
@@ -309,46 +305,21 @@ const DocumentViewer: React.FC<{ src: string; title: string; courseId: string; m
     document.body.removeChild(link);
   };
 
-  // Report progress to backend
-  const reportProgress = async (progress: number) => {
-    try {
-      console.log(`Reporting document progress for course ${courseId}: ${progress}%`);
-      const result = await courseApi.reportProgress(courseId, progress);
-      console.log('Document progress reported successfully:', result);
-    } catch (error) {
-      console.error('Failed to report document progress:', error);
-    }
-  };
-
-  // Check if scrolled to bottom and calculate scroll depth
+  // Calculate scroll depth for parent component tracking
   const checkScrollDepth = () => {
     if (!contentRef.current) return;
-    
+
     const { scrollTop, scrollHeight, clientHeight } = contentRef.current;
-    
+
     // Calculate scroll depth percentage
     const scrollDepthPercentage = Math.round((scrollTop / (scrollHeight - clientHeight)) * 100);
     const clampedDepth = Math.min(100, Math.max(0, scrollDepthPercentage));
-    
+
     // Update current scroll depth ref
     if (clampedDepth !== currentScrollDepthRef.current) {
       currentScrollDepthRef.current = clampedDepth;
       // Call the callback to notify parent component
       onScrollDepthChange?.(clampedDepth);
-    }
-    
-    const isAtBottom = scrollTop + clientHeight >= scrollHeight - 20; // Within 20px of bottom
-    
-    if (isAtBottom && !isBottomReached) {
-      setIsBottomReached(true);
-    } else if (!isAtBottom && isBottomReached) {
-      setIsBottomReached(false);
-      // Reset stay time if user scrolls up
-      setStayTime(0);
-      if (stayTimerRef.current) {
-        clearInterval(stayTimerRef.current);
-        stayTimerRef.current = null;
-      }
     }
   };
 
@@ -363,48 +334,52 @@ const DocumentViewer: React.FC<{ src: string; title: string; courseId: string; m
     if (isOfficeDocument && !isLocalUrl) {
       // Use Google Docs Viewer for Office files only if the URL is publicly accessible
       return `https://docs.google.com/gview?url=${encodeURIComponent(src)}&embedded=true`;
-    } else {
-      // Use direct URL for PDF files or local Office files
-      return src;
     }
+
+    // Use direct URL for PDF files or local Office files
+    return src;
   };
   
-  // Track stay time at bottom
+  // Block print and save shortcuts
   useEffect(() => {
-    if (isBottomReached && !isCompletedRef.current) {
-      // Start timer if not already running
-      if (!stayTimerRef.current) {
-        stayTimerRef.current = setInterval(() => {
-          setStayTime(prev => {
-            const newTime = prev + 1;
-            // Check if minimum stay time is reached
-            if (newTime >= minStayTime && !isCompletedRef.current) {
-              // Mark as completed
-              reportProgress(100);
-              isCompletedRef.current = true;
-              // Clear timer
-              if (stayTimerRef.current) {
-                clearInterval(stayTimerRef.current);
-                stayTimerRef.current = null;
-              }
-            }
-            return newTime;
-          });
-        }, 1000);
-      }
-    }
-    
-    return () => {
-      if (stayTimerRef.current) {
-        clearInterval(stayTimerRef.current);
-        stayTimerRef.current = null;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 's')) {
+        e.preventDefault();
+        e.stopPropagation();
+        return false;
       }
     };
-  }, [isBottomReached, minStayTime, courseId]);
-  
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  // Add print protection CSS
+  useEffect(() => {
+    const styleId = 'doc-viewer-print-protection';
+    if (!document.getElementById(styleId)) {
+      const style = document.createElement('style');
+      style.id = styleId;
+      style.textContent = `
+        @media print {
+          .document-viewer-iframe,
+          .document-viewer-container { display: none !important; }
+          body::after {
+            content: '打印功能已被禁用';
+            display: block;
+            text-align: center;
+            font-size: 18px;
+            padding: 50px;
+            color: #666;
+          }
+        }
+      `;
+      document.head.appendChild(style);
+    }
+  }, []);
+
   return (
     <div
-      className="w-full aspect-[4/3] bg-gray-100 rounded-xl border border-gray-200 overflow-hidden flex flex-col relative group"
+      className="document-viewer-container w-full aspect-[4/3] bg-gray-100 rounded-xl border border-gray-200 overflow-hidden flex flex-col relative group"
       onContextMenu={(e) => e.preventDefault()}
     >
       {/* Document UI */}
@@ -449,36 +424,13 @@ const DocumentViewer: React.FC<{ src: string; title: string; courseId: string; m
               <iframe
                 src={getPreviewUrl()}
                 title={title}
-                className="w-full h-full border-none rounded-lg"
-                style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'top left', minHeight: `${100 * (100 / zoom)}%`, minWidth: `${100 * (100 / zoom)}%` }}
+                className="w-full h-full border-none rounded-lg document-viewer-iframe"
                 onError={(e) => {
                   console.error('Document loading error:', e);
-                  // Show error message or fallback content
                   const iframe = e.target as HTMLIFrameElement;
                   iframe.contentDocument?.write('<div style="display: flex; align-items: center; justify-content: center; height: 100%; color: red;">文档加载失败，请检查网络连接或文件是否存在</div>');
                 }}
               />
-
-              {/* 遮挡层：覆盖PDF工具栏最右侧四个按钮 */}
-              <div
-                className="absolute top-8 right-4 w-[480px] h-8 bg-[#3C3C3C] z-10"
-                style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'top right' }}
-                onContextMenu={(e) => e.preventDefault()}
-              ></div>
-
-              {/* 遮挡层：覆盖PDF工具栏左侧区域 */}
-              <div
-                className="absolute top-8 left-5 w-[300px] h-8 bg-[#3C3C3C] z-10"
-                style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'top left' }}
-                onContextMenu={(e) => e.preventDefault()}
-              ></div>
-
-              {/* 透明覆盖层：覆盖iframe内容区域但保留右侧滚动条可交互 */}
-              <div
-                className="absolute top-16 left-0 right-7 bottom-0 z-5"
-                style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'top left' }}
-                onContextMenu={(e) => e.preventDefault()}
-              ></div>
             </>
           )
          ) : (
@@ -486,13 +438,6 @@ const DocumentViewer: React.FC<{ src: string; title: string; courseId: string; m
                <i className="fas fa-file-alt text-6xl text-gray-300"></i>
                <h3 className="text-xl font-bold text-gray-400">Document Preview</h3>
                <p className="text-sm text-gray-400">No document source available</p>
-           </div>
-         )}
-         
-         {/* Scroll depth indicator */}
-         {isBottomReached && !isCompletedRef.current && (
-           <div className="absolute bottom-4 left-1/2 transform -translate-x-1/2 bg-black/70 text-white text-xs px-3 py-1 rounded-full backdrop-blur-sm">
-             已滚动到底部，正在计时 {stayTime}/{minStayTime}秒
            </div>
          )}
       </div>
@@ -505,7 +450,7 @@ const DocumentViewer: React.FC<{ src: string; title: string; courseId: string; m
 // 防抖函数
 const debounce = <T extends (...args: any[]) => any>(func: T, wait: number): ((...args: Parameters<T>) => void) => {
   let timeout: NodeJS.Timeout | null = null;
-  
+
   return (...args: Parameters<T>) => {
     if (timeout) {
       clearTimeout(timeout);
@@ -516,6 +461,235 @@ const debounce = <T extends (...args: any[]) => any>(func: T, wait: number): ((.
   };
 };
 
+// --- 学习时长进度卡片组件 ---
+interface LearningProgressCardProps {
+  courseDuration: number;
+  remainingTime: number;
+  sessionStatus: 'counting_down' | 'paused' | 'completed' | 'expired';
+  isLearning: boolean;
+  courseProgressStatus?: string;
+  isCourseExpired?: boolean;
+  loading?: boolean;
+  onStart: () => void;
+  onPause: () => void;
+  onResume: () => void;
+}
+
+const LearningProgressCard: React.FC<LearningProgressCardProps> = ({
+  courseDuration,
+  remainingTime,
+  sessionStatus,
+  isLearning,
+  courseProgressStatus,
+  isCourseExpired,
+  loading,
+  onStart,
+  onPause,
+  onResume,
+}) => {
+  const totalSeconds = courseDuration * 60;
+  const elapsedSeconds = totalSeconds - Math.max(0, remainingTime);
+  const progressPercent = totalSeconds > 0
+    ? Math.min(100, Math.round((elapsedSeconds / totalSeconds) * 100))
+    : 0;
+
+  const formatCountdownLocal = (seconds: number) => {
+    const totalSeconds = Math.max(0, seconds);
+    const minutes = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    if (minutes > 0) {
+      return `${minutes}分${secs.toString().padStart(2, '0')}秒`;
+    }
+    return `${secs}秒`;
+  };
+
+  const isCompleted = courseProgressStatus === 'completed' || sessionStatus === 'completed';
+
+  type CardState = 'loading' | 'courseExpired' | 'completed' | 'counting_down' | 'paused' | 'notStarted' | 'sessionExpired';
+
+  let state: CardState = 'notStarted';
+  if (loading) state = 'loading';
+  else if (isCourseExpired) state = 'courseExpired';
+  else if (isCompleted) state = 'completed';
+  else if (isLearning && sessionStatus === 'counting_down') state = 'counting_down';
+  else if (isLearning && sessionStatus === 'paused') state = 'paused';
+  else if (sessionStatus === 'expired') state = 'sessionExpired';
+
+  const configs: Record<CardState, {
+    icon: string;
+    iconColor: string;
+    statusText: string;
+    detailText: string;
+    bgGradient: string;
+    borderColor: string;
+    progressColor: string;
+    pulseColor?: string;
+    buttonText: string | null;
+    buttonIcon: string | null;
+    progressPercent: number;
+    onClick?: () => void;
+  }> = {
+    loading: {
+      icon: 'fa-spinner fa-spin',
+      iconColor: '#8b6b6b',
+      statusText: '加载中',
+      detailText: '正在获取学习进度...',
+      bgGradient: 'linear-gradient(135deg, #f9fafb 0%, #f3f4f6 100%)',
+      borderColor: 'rgba(0,0,0,0.06)',
+      progressColor: '#8b6b6b',
+      buttonText: null,
+      buttonIcon: null,
+      progressPercent: 0,
+    },
+    courseExpired: {
+      icon: 'fa-calendar-times',
+      iconColor: '#ef4444',
+      statusText: '课程已过期',
+      detailText: '该课程已过期，无法继续学习',
+      bgGradient: 'linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%)',
+      borderColor: 'rgba(239, 68, 68, 0.12)',
+      progressColor: '#ef4444',
+      buttonText: null,
+      buttonIcon: null,
+      progressPercent: 0,
+    },
+    completed: {
+      icon: 'fa-check-circle',
+      iconColor: '#16a34a',
+      statusText: '课程已完成',
+      detailText: '学习时长已达标',
+      bgGradient: 'linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%)',
+      borderColor: 'rgba(34, 197, 94, 0.15)',
+      progressColor: '#22c55e',
+      buttonText: null,
+      buttonIcon: null,
+      progressPercent: 100,
+    },
+    counting_down: {
+      icon: 'fa-clock',
+      iconColor: '#c41e3a',
+      statusText: '正在学习',
+      detailText: `还需 ${formatCountdownLocal(remainingTime)}`,
+      bgGradient: 'linear-gradient(135deg, #fdf2f2 0%, #fef5f5 100%)',
+      borderColor: 'rgba(196, 30, 58, 0.10)',
+      progressColor: '#c41e3a',
+      pulseColor: '#22c55e',
+      buttonText: '暂停',
+      buttonIcon: 'fa-pause',
+      progressPercent: progressPercent,
+      onClick: onPause,
+    },
+    paused: {
+      icon: 'fa-pause-circle',
+      iconColor: '#d97706',
+      statusText: '已暂停',
+      detailText: `还需 ${formatCountdownLocal(remainingTime)}`,
+      bgGradient: 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
+      borderColor: 'rgba(245, 158, 11, 0.15)',
+      progressColor: '#f59e0b',
+      pulseColor: '#f59e0b',
+      buttonText: '继续学习',
+      buttonIcon: 'fa-play',
+      progressPercent: progressPercent,
+      onClick: onResume,
+    },
+    notStarted: {
+      icon: 'fa-hourglass-start',
+      iconColor: '#8b6b6b',
+      statusText: '学习时长要求',
+      detailText: `${courseDuration} 分钟`,
+      bgGradient: 'linear-gradient(135deg, #fafafa 0%, #f5f5f5 100%)',
+      borderColor: 'rgba(0,0,0,0.06)',
+      progressColor: '#c41e3a',
+      buttonText: '开始学习',
+      buttonIcon: 'fa-play',
+      progressPercent: 0,
+      onClick: onStart,
+    },
+    sessionExpired: {
+      icon: 'fa-history',
+      iconColor: '#8b6b6b',
+      statusText: '学习窗口已过期',
+      detailText: '24小时学习窗口已结束',
+      bgGradient: 'linear-gradient(135deg, #f9fafb 0%, #f3f4f6 100%)',
+      borderColor: 'rgba(0,0,0,0.08)',
+      progressColor: '#8b6b6b',
+      buttonText: '重新开始',
+      buttonIcon: 'fa-redo',
+      progressPercent: 0,
+      onClick: onStart,
+    },
+  };
+
+  const config = configs[state];
+
+  return (
+    <div className="rounded-3xl px-5 py-3 flex items-center gap-4 transition-all duration-300" style={{
+      background: config.bgGradient,
+      border: `1px solid ${config.borderColor}`,
+      boxShadow: '0 2px 16px rgba(0,0,0,0.04)',
+      minHeight: '68px',
+    }}>
+      {/* 左侧图标 */}
+      <div className="flex-shrink-0 w-11 h-11 rounded-full flex items-center justify-center relative" style={{
+        backgroundColor: 'rgba(255,255,255,0.75)',
+        boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
+      }}>
+        <i className={`fas ${config.icon}`} style={{ color: config.iconColor, fontSize: '17px' }}></i>
+        {config.pulseColor && (
+          <span className="absolute w-2.5 h-2.5 rounded-full animate-pulse" style={{
+            backgroundColor: config.pulseColor,
+            top: '6px',
+            right: '6px',
+          }}></span>
+        )}
+      </div>
+
+      {/* 中间内容 */}
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 mb-1.5">
+          <span className="text-sm font-semibold" style={{ color: config.iconColor }}>
+            {config.statusText}
+          </span>
+          <span className="text-sm" style={{ color: '#5c4033' }}>
+            {config.detailText}
+          </span>
+        </div>
+        {/* 进度条 */}
+        <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'rgba(0,0,0,0.05)' }}>
+          <div className="h-full rounded-full transition-all duration-700 ease-out" style={{
+            width: `${config.progressPercent}%`,
+            backgroundColor: config.progressColor,
+          }}></div>
+        </div>
+        {/* 进度百分比 */}
+        <div className="mt-0.5 text-right">
+          <span className="text-[11px] font-medium" style={{ color: config.iconColor }}>
+            {config.progressPercent}%
+          </span>
+        </div>
+      </div>
+
+      {/* 右侧按钮 */}
+      {config.buttonText && (
+        <button
+          onClick={config.onClick}
+          className="flex-shrink-0 px-4 py-2 rounded-full text-sm font-medium transition-all hover:shadow-md flex items-center gap-1.5 active:scale-95"
+          style={{
+            backgroundColor: 'rgba(255,255,255,0.85)',
+            color: config.iconColor,
+            border: `1px solid ${config.borderColor}`,
+            boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
+          }}
+        >
+          <i className={`fas ${config.buttonIcon}`}></i>
+          {config.buttonText}
+        </button>
+      )}
+    </div>
+  );
+};
+
 interface CourseLearningProps {
   courses: Course[];
 }
@@ -523,7 +697,7 @@ interface CourseLearningProps {
 const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
   const { user } = useAuth(); // Get current user info
   const { showNotification } = useNotification(); // Get notification function
-  const { startSession: startGuardSession, endSession: endGuardSession } = useStudyGuardContext();
+  // const { startSession: startGuardSession, endSession: endGuardSession } = useStudyGuardContext();
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
   const [isLoadingCourse, setIsLoadingCourse] = useState(false);
   // Learning State
@@ -531,13 +705,22 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
   const [learningSessionId, setLearningSessionId] = useState<string | null>(null);
   const [courseProgress, setCourseProgress] = useState<any>(null);
   const [loadingProgress, setLoadingProgress] = useState(false);
-  
+
+  // Start learning prompt
+  const [showStartPrompt, setShowStartPrompt] = useState(false);
+  const [promptDismissed, setPromptDismissed] = useState(false);
+  const [isFlipAnimating, setIsFlipAnimating] = useState(false);
+  const [ghostCardStyle, setGhostCardStyle] = useState<React.CSSProperties>({});
+  const promptCardRef = useRef<HTMLDivElement>(null);
+  const compactCardRef = useRef<HTMLDivElement>(null);
+
   // Scroll depth tracking for document courses
   const [scrollDepth, setScrollDepth] = useState(0);
   
   // Modal states
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [showCompletionModal, setShowCompletionModal] = useState(false);
   const [isNavigatingAway, setIsNavigatingAway] = useState(false);
   
   // Progress tracking for all courses
@@ -578,10 +761,21 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
   const error = null;
 
   const handleCourseClick = async (course: Course) => {
+    // Reset any previous learning state before switching courses
+    setIsLearning(false);
+    setLearningSessionId(null);
+    setRemainingTime(0);
+    setSessionStatus('counting_down');
+    setWindowDeadlineAt(null);
+    setShowStartPrompt(false);
+    setPromptDismissed(false);
+    setIsFlipAnimating(false);
+    setGhostCardStyle({});
+
     // Check if user has permission to access this course
     if (user) {
       const userRole = user.role;
-      
+
       // Admin users can access any course
       if (userRole === 'ADMIN' || userRole === 'ENTERPRISE_ADMIN') {
         // Reset resource index to prevent index out of bounds from previous course
@@ -589,7 +783,7 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
         // Set loading state and clear previous course data to prevent stale UI
         setSelectedCourse(null);
         setIsLoadingCourse(true);
-        
+
         try {
           const freshCourse = await courseApi.getCourseById(course.id, true);
           if (freshCourse) {
@@ -604,20 +798,20 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
       } else {
         // For employees, check department permissions
         const targetDepts = course.targetDepartments || course.target_departments || [];
-        
+
         // Allow course if:
         // - It has no target departments set (default to all departments visible)
         // - It specifically targets the user's department
         // - It's marked as "通用" (general)
         const hasPermission = targetDepts.length === 0 || targetDepts.includes(user.department) || targetDepts.includes('通用');
-        
+
         if (hasPermission) {
           // Reset resource index to prevent index out of bounds from previous course
           setCurrentResourceIndex(0);
           // Set loading state and clear previous course data to prevent stale UI
           setSelectedCourse(null);
           setIsLoadingCourse(true);
-          
+
           try {
             const freshCourse = await courseApi.getCourseById(course.id, true);
             if (freshCourse) {
@@ -641,7 +835,7 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
       setCurrentResourceIndex(0);
       setSelectedCourse(null);
       setIsLoadingCourse(true);
-      
+
       try {
         const freshCourse = await courseApi.getCourseById(course.id, true);
         if (freshCourse) {
@@ -666,18 +860,12 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
     }
   };
 
-  // Handle confirmation result
+  // Handle confirmation result (countdown mode: no manual finish)
   const handleConfirm = async (confirm: boolean) => {
     setShowConfirmModal(false);
-    
-    if (confirm) {
-      // User wants to complete learning
-      await handleFinishLearning();
-      if (isNavigatingAway) {
-        setSelectedCourse(null);
-      }
-    } else if (isNavigatingAway) {
-      // User wants to exit without saving
+
+    if (isNavigatingAway) {
+      // User wants to exit; in countdown mode just leave the session as-is
       await handleEndSessionWithoutProgress();
       setSelectedCourse(null);
     }
@@ -687,24 +875,84 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
   // Setup beforeunload event listener
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (isLearning) {
-        // Prevent default behavior for modern browsers
+      if (isLearningRef.current && sessionStatusRef.current === 'counting_down') {
+        // If countdown has already reached 0, do not block unload
+        if (remainingTimeRef.current <= 0) {
+          return;
+        }
+
+        // Best-effort pause before page unload
+        try {
+          if (selectedCourseRef.current && learningSessionIdRef.current) {
+            fetch(`/api/courses/${selectedCourseRef.current.id}/pause`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                sessionId: learningSessionIdRef.current,
+                remainingTime: remainingTimeRef.current
+              }),
+              keepalive: true
+            }).catch(() => {});
+          }
+        } catch {
+          // Silently fail - best effort
+        }
+
+        // Show browser's native confirmation dialog
         e.preventDefault();
-        // Chrome requires returnValue to be set
         e.returnValue = '';
       }
     };
 
-    // Add event listener when isLearning is true
-    if (isLearning) {
-      window.addEventListener('beforeunload', handleBeforeUnload);
-    }
-
-    // Cleanup event listener
+    window.addEventListener('beforeunload', handleBeforeUnload);
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, [isLearning]);
+  }, []);
+
+  // Auto-pause on component unmount (SPA internal tab switching)
+  useEffect(() => {
+    return () => {
+      if (
+        isLearningRef.current &&
+        sessionStatusRef.current === 'counting_down' &&
+        learningSessionIdRef.current &&
+        selectedCourseRef.current
+      ) {
+        courseApi.pauseSession(
+          selectedCourseRef.current.id,
+          learningSessionIdRef.current,
+          remainingTimeRef.current
+        ).catch((err) => {
+          console.error('[CourseLearning] Auto-pause on unmount failed:', err);
+        });
+      }
+    };
+  }, []);
+
+  // Auto-pause on browser tab switch / minimize (visibilitychange)
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (
+          isLearningRef.current &&
+          sessionStatusRef.current === 'counting_down' &&
+          learningSessionIdRef.current &&
+          selectedCourseRef.current
+        ) {
+          courseApi.pauseSession(
+            selectedCourseRef.current.id,
+            learningSessionIdRef.current,
+            remainingTimeRef.current
+          ).catch((err) => {
+            console.error('[CourseLearning] Auto-pause on visibility hidden failed:', err);
+          });
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, []);
 
   // Fetch course progress when selected course changes
   useEffect(() => {
@@ -720,6 +968,37 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
             ...prev,
             [selectedCourse.id]: progressData
           }));
+
+          // Try to restore active countdown session
+          let hasActiveSession = false;
+          try {
+            const activeSession = await courseApi.getActiveSession(selectedCourse.id);
+            if (activeSession?.session) {
+              hasActiveSession = true;
+              const sessionStatusFromApi = activeSession.session.status || 'counting_down';
+              setLearningSessionId(activeSession.session.id);
+              setRemainingTime(activeSession.session.remainingTime || 0);
+              setWindowDeadlineAt(activeSession.session.windowDeadlineAt ? new Date(activeSession.session.windowDeadlineAt) : null);
+              setSessionStatus(sessionStatusFromApi);
+
+              if (sessionStatusFromApi === 'completed') {
+                setIsLearning(false);
+                setShowCompletionModal(true);
+                setCourseProgress({ status: 'completed', current: 100 });
+                setAllCourseProgress(prev => ({ ...prev, [selectedCourse.id]: { status: 'completed', current: 100 } }));
+              } else {
+                setIsLearning(true);
+              }
+            }
+          } catch (sessionErr: any) {
+            // No active session or error fetching it - this is normal
+            console.log('No active session for course:', selectedCourse.id);
+          }
+
+          // Show start learning prompt if not completed and no active session
+          if (progressData?.status !== 'completed' && !hasActiveSession && !promptDismissed) {
+            setShowStartPrompt(true);
+          }
         } catch (error: any) {
           console.error('Failed to fetch course progress:', error);
           if (error.message?.includes('超时') || error.message?.includes('网络') || error.message?.includes('Failed to fetch')) {
@@ -866,21 +1145,22 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
   // Helper to check if course has exam
   const hasExam = (courseId: string) => exams.some(e => e.courseId === courseId);
 
-  // Handle start learning
+  // Handle start learning (countdown mode)
   const handleStartLearning = async () => {
     if (!selectedCourse) return;
     try {
       const result = await courseApi.startLearning(selectedCourse.id);
       setIsLearning(true);
       setLearningSessionId(result.session.id);
-      // Record the actual start time in the frontend
-      setSessionStartTime(new Date());
-      // 启动在席检测
-      try {
-        await startGuardSession(result.session.id, selectedCourse.id);
-      } catch (guardErr) {
-        console.warn('[CourseLearning] Study guard start failed:', guardErr);
-      }
+      setRemainingTime(result.session.remainingTime || 0);
+      setWindowDeadlineAt(result.session.windowDeadlineAt ? new Date(result.session.windowDeadlineAt) : null);
+      setSessionStatus(result.session.status || 'counting_down');
+      // 在席检测已注释掉
+      // try {
+      //   await startGuardSession(result.session.id, selectedCourse.id);
+      // } catch (guardErr) {
+      //   console.warn('[CourseLearning] Study guard start failed:', guardErr);
+      // }
     } catch (error: any) {
       console.error('Failed to start learning:', error);
       if (error.message?.includes('超时') || error.message?.includes('网络') || error.message?.includes('Failed to fetch')) {
@@ -891,163 +1171,240 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
     }
   };
 
-  // Handle finish learning with progress saving
-  // Format seconds to HH:MM:SS
-  const formatDuration = (seconds: number) => {
-    // Ensure seconds is not negative
+  // FLIP animation: prompt card -> compact card
+  const handlePromptStartLearning = async () => {
+    const promptEl = promptCardRef.current;
+    if (!promptEl) {
+      await handleStartLearning();
+      setShowStartPrompt(false);
+      return;
+    }
+
+    // First: record prompt card position
+    const firstRect = promptEl.getBoundingClientRect();
+
+    // Close prompt, show compact card (hidden initially)
+    setShowStartPrompt(false);
+    setIsFlipAnimating(true);
+
+    // Start learning API call
+    await handleStartLearning();
+
+    // Wait for compact card to render
+    requestAnimationFrame(() => {
+      const compactEl = compactCardRef.current;
+      if (!compactEl) {
+        setIsFlipAnimating(false);
+        return;
+      }
+
+      // Last: record compact card position
+      const lastRect = compactEl.getBoundingClientRect();
+
+      // Invert: calculate transform to move from last back to first
+      const deltaX = firstRect.left - lastRect.left;
+      const deltaY = firstRect.top - lastRect.top;
+      const scaleX = firstRect.width / lastRect.width;
+      const scaleY = firstRect.height / lastRect.height;
+
+      // Set ghost card at last position with invert transform
+      setGhostCardStyle({
+        position: 'fixed',
+        top: lastRect.top,
+        left: lastRect.left,
+        width: lastRect.width,
+        height: lastRect.height,
+        transform: `translate(${deltaX}px, ${deltaY}px) scale(${scaleX}, ${scaleY})`,
+        transformOrigin: 'top left',
+        zIndex: 100,
+        opacity: 1,
+        transition: 'none',
+        pointerEvents: 'none',
+      });
+
+      // Play: animate to final position
+      requestAnimationFrame(() => {
+        setGhostCardStyle(prev => ({
+          ...prev,
+          transform: 'translate(0, 0) scale(1, 1)',
+          transition: 'transform 500ms cubic-bezier(0.4, 0, 0.2, 1), opacity 400ms ease-out',
+        }));
+
+        // Cleanup after animation
+        setTimeout(() => {
+          setIsFlipAnimating(false);
+          setGhostCardStyle({});
+        }, 500);
+      });
+    });
+  };
+
+  const handleDismissPrompt = () => {
+    setShowStartPrompt(false);
+    setPromptDismissed(true);
+  };
+
+  // Format remaining seconds to "X分钟XX秒" or "XX秒"
+  const formatCountdown = (seconds: number) => {
     const totalSeconds = Math.max(0, seconds);
-    
+    const minutes = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    if (minutes > 0) {
+      return `${minutes}分钟${secs.toString().padStart(2, '0')}秒`;
+    }
+    return `${secs}秒`;
+  };
+
+  // Legacy format duration (keep for compatibility)
+  const formatDuration = (seconds: number) => {
+    const totalSeconds = Math.max(0, seconds);
     const hours = Math.floor(totalSeconds / 3600);
     const minutes = Math.floor((totalSeconds % 3600) / 60);
     const secs = totalSeconds % 60;
-    
-    // Format each part with leading zeros if needed
     const formattedHours = hours > 0 ? `${hours}小时` : '';
     const formattedMinutes = `${minutes.toString().padStart(2, '0')}分钟`;
     const formattedSeconds = `${secs.toString().padStart(2, '0')}秒`;
-    
     return `${formattedHours}${formattedMinutes}${formattedSeconds}`;
   };
 
-  // State for confirmation modal
-  const [showConfirmFinishModal, setShowConfirmFinishModal] = useState(false);
-  const [currentSessionDuration, setCurrentSessionDuration] = useState(0);
-  const [sessionStartTime, setSessionStartTime] = useState<Date | null>(null);
-  const [elapsedTime, setElapsedTime] = useState(0);
+  // Countdown mode state
+  const [remainingTime, setRemainingTime] = useState(0);
+  const [sessionStatus, setSessionStatus] = useState<'counting_down' | 'paused' | 'completed' | 'expired'>('counting_down');
+  const [windowDeadlineAt, setWindowDeadlineAt] = useState<Date | null>(null);
 
-  const handleFinishLearning = async () => {
-    if (!selectedCourse || !sessionStartTime) return;
+  // Refs for cleanup handlers to access latest state
+  const isLearningRef = useRef(isLearning);
+  const sessionStatusRef = useRef(sessionStatus);
+  const learningSessionIdRef = useRef(learningSessionId);
+  const selectedCourseRef = useRef(selectedCourse);
+  const remainingTimeRef = useRef(remainingTime);
+
+  // Sync refs with state
+  useEffect(() => {
+    isLearningRef.current = isLearning;
+    sessionStatusRef.current = sessionStatus;
+    learningSessionIdRef.current = learningSessionId;
+    selectedCourseRef.current = selectedCourse;
+    remainingTimeRef.current = remainingTime;
+  });
+
+  // 倒计时模式下不允许手动提前完成，已由 handleAutoComplete 处理归零自动完成
+  // const handleFinishLearning = async () => { ... };
+
+  const handlePauseLearning = async () => {
+    if (!selectedCourse || !learningSessionId) return;
     try {
-      // Calculate duration based on frontend-recorded start time
-      const endTime = new Date();
-      const duration = Math.max(0, Math.floor((endTime.getTime() - sessionStartTime.getTime()) / 1000));
-      
-      // Set current session duration for display
-      setCurrentSessionDuration(duration);
-      
-      // Show confirmation modal
-      setShowConfirmFinishModal(true);
+      await courseApi.pauseSession(selectedCourse.id, learningSessionId, remainingTime);
+      setSessionStatus('paused');
     } catch (error: any) {
-      console.error('Failed to finish learning:', error);
-      if (error.message?.includes('超时') || error.message?.includes('网络') || error.message?.includes('Failed to fetch')) {
-        showNotification('网络连接异常，无法完成学习，请检查网络后重试', 'error', 4000);
+      console.error('Failed to pause learning:', error);
+      showNotification('暂停失败，请稍后重试', 'error', 3000);
+    }
+  };
+
+  const handleResumeLearning = async () => {
+    if (!selectedCourse || !learningSessionId) return;
+    try {
+      // Check if window expired
+      if (windowDeadlineAt && new Date() > windowDeadlineAt) {
+        setSessionStatus('expired');
+        showNotification('学习窗口已过期，请重新开始', 'warning', 4000);
+        return;
+      }
+      const result = await courseApi.resumeSession(selectedCourse.id, learningSessionId);
+      setRemainingTime(result.session?.remainingTime || 0);
+      setSessionStatus('counting_down');
+    } catch (error: any) {
+      console.error('Failed to resume learning:', error);
+      if (error.message?.includes('过期')) {
+        setSessionStatus('expired');
+        showNotification('学习窗口已过期，请重新开始', 'warning', 4000);
       } else {
-        showNotification('操作失败，请稍后重试', 'error', 3000);
+        showNotification('继续学习失败，请稍后重试', 'error', 3000);
       }
     }
   };
 
-  // Handle confirm finish learning
-  const handleConfirmFinish = async () => {
-    if (!selectedCourse || !sessionStartTime) return;
+  const doAutoComplete = async (courseId: string, sessionId: string) => {
+    await courseApi.finishLearning(courseId, sessionId);
+    setSessionStatus('completed');
+    setRemainingTime(0);
+    setIsLearning(false);
+    setLearningSessionId(null);
+    setShowCompletionModal(true);
+    setCourseProgress({ status: 'completed', current: 100 });
+    setAllCourseProgress(prev => ({ ...prev, [courseId]: { status: 'completed', current: 100 } }));
+  };
+
+  const handleAutoComplete = async (retryCount = 0) => {
+    if (!selectedCourse || !learningSessionId) return;
     try {
-      // Calculate duration based on frontend-recorded start time
-      const endTime = new Date();
-      const duration = Math.max(0, Math.floor((endTime.getTime() - sessionStartTime.getTime()) / 1000));
-      
-      // User confirmed, now update the session with end time and calculated duration
-      await courseApi.finishLearning(selectedCourse.id, scrollDepth, true, duration);
-      // 结束在席检测
-      try {
-        await endGuardSession();
-      } catch (guardErr) {
-        console.warn('[CourseLearning] Study guard end failed:', guardErr);
-      }
-      
-      // Get the latest progress and total duration
-      const progressResult = await courseApi.getCourseProgress(selectedCourse.id);
-      
-      setIsLearning(false);
-      setLearningSessionId(null);
-      setSessionStartTime(null);
-      setElapsedTime(0);
-      
-      // Update progress
-      if (progressResult.progress.status === 'completed') {
-        const completedProgress = { status: 'completed', current: 100 };
-        setCourseProgress(completedProgress);
-        // Update allCourseProgress to reflect the completed status in the course list
-        setAllCourseProgress(prev => ({
-          ...prev,
-          [selectedCourse.id]: completedProgress
-        }));
-      } else {
-        // Update with actual progress percentage
-        setCourseProgress({
-          status: 'in_progress',
-          current: progressResult.progress.current
-        });
-        setAllCourseProgress(prev => ({
-          ...prev,
-          [selectedCourse.id]: {
-            status: 'in_progress',
-            current: progressResult.progress.current
-          }
-        }));
-      }
-      
-      // Hide confirmation modal
-      setShowConfirmFinishModal(false);
-      
-      // Show success modal
-      setShowSuccessModal(true);
+      await doAutoComplete(selectedCourse.id, learningSessionId);
     } catch (error: any) {
-      console.error('Failed to confirm finish learning:', error);
-      if (error.message?.includes('超时') || error.message?.includes('网络') || error.message?.includes('Failed to fetch')) {
-        showNotification('网络连接异常，学习记录保存失败，请检查网络后重试', 'error', 4000);
+      console.error('Failed to auto-complete (retry ' + retryCount + '):', error);
+      if (retryCount < 2) {
+        setTimeout(() => handleAutoComplete(retryCount + 1), 2000);
       } else {
-        showNotification('学习记录保存失败，请稍后重试', 'error', 3000);
+        showNotification('自动完成失败，请刷新页面重试', 'error', 4000);
       }
     }
   };
 
-  // Timer for real-time learning duration display
+  // Countdown timer
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | null = null;
-    
-    if (isLearning && sessionStartTime) {
+    if (isLearning && sessionStatus === 'counting_down' && remainingTime > 0) {
       timer = setInterval(() => {
-        const now = new Date();
-        const elapsed = Math.floor((now.getTime() - sessionStartTime.getTime()) / 1000);
-        setElapsedTime(elapsed);
+        setRemainingTime((prev) => {
+          if (prev <= 1) {
+            // Auto complete when countdown reaches 0
+            handleAutoComplete();
+            return 0;
+          }
+          return prev - 1;
+        });
       }, 1000);
     }
-    
-    return () => {
-      if (timer) {
-        clearInterval(timer);
-      }
-    };
-  }, [isLearning, sessionStartTime]);
+    return () => { if (timer) clearInterval(timer); };
+  }, [isLearning, sessionStatus, remainingTime]);
 
-  // Handle cancel finish learning
-  const handleCancelFinish = () => {
-    // Hide confirmation modal, keep learning session active
-    setShowConfirmFinishModal(false);
-    // Optionally, we could restart the session here if needed
-  };
+  // Fallback: if remainingTime reaches 0 from any source, auto-complete
+  useEffect(() => {
+    if (remainingTime === 0 && sessionStatus === 'counting_down' && isLearning && selectedCourse && learningSessionId) {
+      doAutoComplete(selectedCourse.id, learningSessionId).catch((err) => {
+        console.error('Auto-complete fallback failed:', err);
+      });
+    }
+  }, [remainingTime, sessionStatus, isLearning, selectedCourse, learningSessionId]);
+
+  // Window deadline expiration check
+  useEffect(() => {
+    if (!windowDeadlineAt || !isLearning) return;
+    const checkInterval = setInterval(() => {
+      if (new Date() > windowDeadlineAt && sessionStatus !== 'completed') {
+        setSessionStatus('expired');
+        setIsLearning(false);
+        if (learningSessionId) {
+          courseApi.expireSession(selectedCourse?.id || '', learningSessionId).catch(console.error);
+        }
+        showNotification('学习窗口已过期，请重新开始', 'warning', 4000);
+      }
+    }, 5000);
+    return () => clearInterval(checkInterval);
+  }, [windowDeadlineAt, isLearning, sessionStatus, learningSessionId, selectedCourse]);
 
   // Handle session end without saving progress (when user exits)
   const handleEndSessionWithoutProgress = async () => {
     if (!selectedCourse || !isLearning) return;
     try {
-      // End learning session without saving progress
-      // This will automatically end the session but not update the progress
-      await courseApi.finishLearning(selectedCourse.id, scrollDepth);
+      // Auto-pause countdown if still running
+      if (sessionStatus === 'counting_down' && learningSessionId) {
+        await courseApi.pauseSession(selectedCourse.id, learningSessionId, remainingTime);
+        setSessionStatus('paused');
+      }
       setIsLearning(false);
-      setLearningSessionId(null);
-      setSessionStartTime(null);
-      setElapsedTime(0);
     } catch (error: any) {
       console.error('Failed to end session:', error);
-      if (error.message?.includes('超时') || error.message?.includes('网络') || error.message?.includes('Failed to fetch')) {
-        showNotification('网络连接异常，会话结束失败', 'warning', 3000);
-      }
-      // Continue with exit even if session end fails
-      setIsLearning(false);
-      setLearningSessionId(null);
-      setSessionStartTime(null);
-      setElapsedTime(0);
     }
   };
 
@@ -1225,14 +1582,12 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
               <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ backgroundColor: 'rgba(245, 158, 11, 0.1)', color: '#d97706' }}>
                 <i className="fas fa-exclamation-triangle text-lg"></i>
               </div>
-              <h3 className="text-xl font-bold" style={{ color: '#2d1810' }}>学习记录未保存</h3>
+              <h3 className="text-xl font-bold" style={{ color: '#2d1810' }}>确认退出学习</h3>
             </div>
             <p className="mb-6 leading-relaxed" style={{ color: '#5c4033' }}>
-              您当前正在学习课程，尚未完成本次学习记录。
+              您当前正在学习课程，倒计时仍在进行。
               <br />
-              如果您现在退出，本次学习记录将无法保存。
-              <br />
-              建议您先完成本次学习，以便记录您的学习进度。
+              退出后可在24小时内返回继续学习。
             </p>
             <div className="flex gap-3 justify-end">
               <button
@@ -1249,52 +1604,33 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
               >
                 取消
               </button>
-              <button
-                onClick={() => handleConfirm(true)}
-                className="px-4 py-2 rounded-full font-medium transition-all hover:shadow-lg border"
-                style={{ background: 'linear-gradient(135deg, #f8f4f4 0%, #fdf8f8 100%)', color: '#c41e3a', borderColor: '#e8d5d5', boxShadow: '0 2px 8px rgba(196, 30, 58, 0.1)' }}
-              >
-                完成本次学习
-              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Confirm Finish Learning Modal */}
-      {showConfirmFinishModal && (
+      {/* Completion Modal */}
+      {showCompletionModal && (
         <div className="fixed inset-0 flex items-center justify-center z-50 animate-fade-in" style={{ backgroundColor: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
           <div className="bg-white rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl animate-fade-in-up" style={{ boxShadow: '0 24px 64px rgba(196, 30, 58, 0.15)' }}>
             <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
-                <i className="fas fa-clock text-lg"></i>
+              <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', color: '#16a34a' }}>
+                <i className="fas fa-check-circle text-lg"></i>
               </div>
-              <h3 className="text-xl font-bold" style={{ color: '#2d1810' }}>确认完成本次学习</h3>
-            </div>
-            <div className="rounded-xl p-4 mb-4" style={{ backgroundColor: 'rgba(196, 30, 58, 0.04)' }}>
-              <p className="text-center font-medium" style={{ color: '#5c4033' }}>
-                本次学习时长：<span className="font-bold" style={{ color: '#c41e3a' }}>{formatDuration(currentSessionDuration)}</span>
-              </p>
+              <h3 className="text-xl font-bold" style={{ color: '#2d1810' }}>学习已完成</h3>
             </div>
             <p className="mb-6 leading-relaxed" style={{ color: '#5c4033' }}>
-              您确定要完成本次学习吗？
+              恭喜！您已完成本次课程学习。
               <br />
-              学习记录将被保存，进度将根据实际学习时长更新。
+              您的学习进度已经更新，继续保持良好的学习状态！
             </p>
-            <div className="flex gap-3 justify-end">
+            <div className="flex justify-end">
               <button
-                onClick={handleCancelFinish}
-                className="px-6 py-2 rounded-full font-medium transition-all"
-                style={{ backgroundColor: '#f5eded', color: '#5c4033' }}
+                onClick={() => setShowCompletionModal(false)}
+                className="px-6 py-2 text-white rounded-lg font-medium transition-all hover:shadow-lg"
+                style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}
               >
-                取消
-              </button>
-              <button
-                onClick={handleConfirmFinish}
-                className="px-6 py-2 rounded-full font-medium transition-all hover:shadow-lg border"
-                style={{ background: 'linear-gradient(135deg, #f8f4f4 0%, #fdf8f8 100%)', color: '#c41e3a', borderColor: '#e8d5d5', boxShadow: '0 2px 8px rgba(196, 30, 58, 0.1)' }}
-              >
-                确认完成
+                关闭
               </button>
             </div>
           </div>
@@ -1355,6 +1691,43 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
       ) : selectedCourse ? (
         // --- Course Detail View ---
         <div className="animate-fade-in flex flex-col h-full max-w-6xl mx-auto">
+          {/* Start Learning Prompt Modal */}
+          {showStartPrompt && (
+            <div className="fixed inset-0 z-[60] flex items-center justify-center animate-fade-in" style={{ backgroundColor: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
+              <div
+                ref={promptCardRef}
+                className="bg-white rounded-3xl px-8 py-6 max-w-md w-full mx-4 shadow-2xl"
+                style={{ boxShadow: '0 24px 64px rgba(196, 30, 58, 0.15)' }}
+              >
+                <div className="flex flex-col items-center text-center">
+                  <div className="w-16 h-16 rounded-full flex items-center justify-center mb-4" style={{ backgroundColor: 'rgba(196, 30, 58, 0.1)' }}>
+                    <i className="fas fa-book-open text-2xl" style={{ color: '#c41e3a' }}></i>
+                  </div>
+                  <h3 className="text-xl font-bold mb-2" style={{ color: '#2d1810' }}>检测到您未完成本门课程的学习</h3>
+                  <p className="text-sm mb-6 leading-relaxed" style={{ color: '#5c4033' }}>
+                    是否立即开始学习？
+                  </p>
+                  <div className="flex gap-3 w-full">
+                    <button
+                      onClick={handleDismissPrompt}
+                      className="flex-1 px-4 py-2.5 rounded-xl font-medium transition-all border-2"
+                      style={{ borderColor: '#f5eded', color: '#5c4033', backgroundColor: 'white' }}
+                    >
+                      稍后再说
+                    </button>
+                    <button
+                      onClick={handlePromptStartLearning}
+                      className="flex-1 px-4 py-2.5 text-white rounded-xl font-medium transition-all hover:shadow-lg"
+                      style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}
+                    >
+                      开始学习
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Header */}
           <div className="mb-6 flex items-center justify-between gap-4">
              <div className="flex items-center gap-4">
@@ -1444,6 +1817,50 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
               </button>
             )}
           </div>
+
+          {/* 学习时长进度卡片 - 上移到播放器上方 */}
+          <div ref={compactCardRef} className="mb-4">
+            <LearningProgressCard
+              courseDuration={Number(selectedCourse.duration) || 0}
+              remainingTime={remainingTime}
+              sessionStatus={sessionStatus}
+              isLearning={isLearning}
+              courseProgressStatus={courseProgress?.status}
+              isCourseExpired={selectedCourse.status === 'expired'}
+              loading={loadingProgress}
+              onStart={handleStartLearning}
+              onPause={handlePauseLearning}
+              onResume={handleResumeLearning}
+            />
+          </div>
+
+          {/* FLIP Ghost Card */}
+          {isFlipAnimating && (
+            <div
+              className="rounded-3xl px-5 py-3 flex items-center gap-4"
+              style={{
+                ...ghostCardStyle,
+                background: 'linear-gradient(135deg, #fdf2f2 0%, #fef5f5 100%)',
+                border: '1px solid rgba(196, 30, 58, 0.10)',
+                boxShadow: '0 2px 16px rgba(0,0,0,0.04)',
+                minHeight: '68px',
+              }}
+            >
+              <div className="flex-shrink-0 w-11 h-11 rounded-full flex items-center justify-center relative" style={{ backgroundColor: 'rgba(255,255,255,0.75)', boxShadow: '0 1px 4px rgba(0,0,0,0.04)' }}>
+                <i className="fas fa-clock" style={{ color: '#c41e3a', fontSize: '17px' }}></i>
+                <span className="absolute w-2.5 h-2.5 rounded-full animate-pulse" style={{ backgroundColor: '#22c55e', top: '6px', right: '6px' }}></span>
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1.5">
+                  <span className="text-sm font-semibold" style={{ color: '#c41e3a' }}>正在学习</span>
+                  <span className="text-sm" style={{ color: '#5c4033' }}>倒计时进行中...</span>
+                </div>
+                <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'rgba(0,0,0,0.05)' }}>
+                  <div className="h-full rounded-full transition-all duration-700 ease-out" style={{ width: '0%', backgroundColor: '#c41e3a' }}></div>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-col">
              {/* Resource Selector - Only show if there are multiple files */}
@@ -1557,7 +1974,7 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                <div className="mt-6 bg-white rounded-xl p-6" style={{ boxShadow: '0 2px 8px rgba(196, 30, 58, 0.06)', border: '1px solid rgba(196, 30, 58, 0.05)' }}>
                   <div className="flex flex-wrap gap-3 items-start justify-between mb-4">
                      <h3 className="text-lg font-bold flex-1" style={{ color: '#2d1810' }}>课程介绍</h3>
-                     
+
                      {/* 下载状态标签 */}
                      <div className="flex items-center gap-2">
                         {selectedCourse.isDownloadable ? (
@@ -1571,7 +1988,7 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                             不可下载
                           </span>
                         )}
-                        
+
                         {/* 到期时间标签 */}
                         {selectedCourse.expiryDate && (
                           <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-medium ${selectedCourse.status === 'expired' ? '' : ''}`} style={selectedCourse.status === 'expired' ? { backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#ef4444' } : { backgroundColor: 'rgba(245, 158, 11, 0.1)', color: '#d97706' }}>
@@ -1586,7 +2003,7 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                             {selectedCourse.status === 'expired' && <span className="ml-1">（已过期）</span>}
                           </span>
                         )}
-                        
+
                         {/* 课程状态标签 */}
                         {selectedCourse.status === 'expired' && (
                           <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-medium" style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#ef4444' }}>
@@ -1596,67 +2013,10 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                         )}
                      </div>
                   </div>
-                  
-                  <p className="leading-relaxed mb-6" style={{ color: '#5c4033' }}>
+
+                  <p className="leading-relaxed" style={{ color: '#5c4033' }}>
                     {selectedCourse.description || '暂无详细介绍。本课程旨在提升员工的专业技能与综合素质。'}
                   </p>
-                  
-                  <div className="mt-4 flex gap-4">
-                     {loadingProgress ? (
-                       <button 
-                         className="px-6 py-2 rounded-full font-medium cursor-not-allowed"
-                         style={{ backgroundColor: '#f5eded', color: '#8b6b6b' }}
-                         disabled
-                       >
-                         <i className="fas fa-spinner fa-spin mr-2"></i> 加载中...
-                       </button>
-                     ) : selectedCourse.status === 'expired' ? (
-                       <button 
-                         className="px-6 py-2 rounded-full font-medium cursor-not-allowed"
-                         style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#ef4444' }}
-                         disabled
-                       >
-                         <i className="fas fa-exclamation-circle mr-2"></i> 课程已过期
-                       </button>
-                     ) : courseProgress?.status === 'completed' ? (
-                       <button 
-                         className="px-6 py-2 rounded-full font-medium cursor-not-allowed"
-                         style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', color: '#16a34a' }}
-                         disabled
-                       >
-                         <i className="fas fa-check-circle mr-2"></i> 已完成
-                       </button>
-                     ) : isLearning ? (
-                       <>
-                         <button
-                           onClick={handleFinishLearning}
-                           className="px-6 py-2 rounded-full font-medium transition-all transform hover:scale-105 hover:shadow-xl border"
-                           style={{ background: 'linear-gradient(135deg, #f8f4f4 0%, #fdf8f8 100%)', color: '#c41e3a', borderColor: '#e8d5d5', boxShadow: '0 2px 8px rgba(196, 30, 58, 0.1)' }}
-                         >
-                           <i className="fas fa-stop-circle mr-2"></i> 完成本次学习
-                         </button>
-                         <div className="flex items-center gap-2 px-4 py-2 text-white rounded-full" style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)', boxShadow: '0 4px 15px rgba(196, 30, 58, 0.3)' }}>
-                           <div className="relative">
-                             <i className="fas fa-clock"></i>
-                             <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full animate-pulse" style={{ backgroundColor: '#22c55e' }}></span>
-                           </div>
-                           <span className="font-mono font-bold text-lg">
-                             {Math.floor(elapsedTime / 3600).toString().padStart(2, '0')}:
-                             {Math.floor((elapsedTime % 3600) / 60).toString().padStart(2, '0')}:
-                             {(elapsedTime % 60).toString().padStart(2, '0')}
-                           </span>
-                         </div>
-                       </>
-                     ) : (
-                       <button
-                         onClick={handleStartLearning}
-                         className="px-6 py-2 rounded-full font-medium transition-all hover:shadow-lg border"
-                         style={{ background: 'linear-gradient(135deg, #f8f4f4 0%, #fdf8f8 100%)', color: '#c41e3a', borderColor: '#e8d5d5', boxShadow: '0 2px 8px rgba(196, 30, 58, 0.1)' }}
-                       >
-                         <i className="fas fa-play-circle mr-2"></i> 开始学习
-                       </button>
-                     )}
-                  </div>
                </div>
 
                {/* 评论区 - Bilibili风格 */}
@@ -2178,8 +2538,8 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
           )}
         </>
       )}
-      {/* 在席检测状态指示器 */}
-      {isLearning && <PresenceIndicator />}
+      {/* 在席检测状态指示器 - 已注释掉 */}
+      {/* {isLearning && <PresenceIndicator />} */}
     </div>
   );
 };

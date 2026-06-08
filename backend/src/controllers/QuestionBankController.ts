@@ -519,10 +519,15 @@ export class QuestionBankController {
       console.log(`课程ID: ${course.id}`);
       console.log(`课程名称: ${course.title}`);
       console.log(`课程KS文件夹ID: ${course.ksFolderId}`);
-      
+
+      // 获取课程标题，支持 Sequelize 模型实例和普通对象
+      const courseTitle = course.get ? course.get('title') : course.title;
+      console.log(`课程标题(提取): ${courseTitle}`);
+
       // 步骤1: 获取课程文件夹下的文档列表
       console.log('\n步骤1: 获取课程文件夹内容...');
-      const folderContents = await knowledgeStackService.listFolderContents(course.ksFolderId);
+      // 传递 courseTitle 作为 folderName 以优化文件夹查找
+      const folderContents = await knowledgeStackService.listFolderContents(course.ksFolderId, undefined, courseTitle);
       console.log(`文件夹内容:`, JSON.stringify(folderContents, null, 2));
       
       // 过滤出文档类型的内容
@@ -547,42 +552,46 @@ export class QuestionBankController {
         console.log(`    - 版本: ${doc.version || 'N/A'}`);
       }
       
-      // 步骤3: 搜索知识库相关内容
-      // 使用课程标题作为搜索查询，获取相关内容
-      const searchQuery = course.title;
-      console.log(`\n步骤3: 搜索知识库相关内容...`);
-      console.log(`搜索查询: "${searchQuery}"`);
-      console.log(`搜索范围: 课程文件夹 (${course.ksFolderId})`);
-      
-      // 获取课程相关的知识库内容
-      const chunks = await knowledgeStackService.searchChunks(searchQuery, 50, course.ksFolderId);
-      console.log(`\n搜索返回 ${chunks.length} 个 chunks`);
-      
+      // 步骤3: 获取文档的所有 chunks
+      console.log(`\n步骤3: 获取文档的所有 chunks...`);
+      let allChunks: any[] = [];
+
+      // 逐个获取每个文档的 chunks
+      for (const doc of documents) {
+        try {
+          console.log(`  获取文档 "${doc.name}" 的 chunks...`);
+          const docChunks = await knowledgeStackService.getAllChunksForDocument(doc.id);
+          console.log(`    ✅ 获取到 ${docChunks.length} 个 chunks`);
+          allChunks = allChunks.concat(docChunks);
+        } catch (error: any) {
+          console.error(`    ❌ 获取文档 "${doc.name}" 的 chunks 失败:`, error.message);
+        }
+      }
+
+      console.log(`\n总共获取到 ${allChunks.length} 个 chunks`);
+
       // 步骤4: 处理和过滤 chunks
       console.log('\n步骤4: 处理和过滤 chunks...');
-      
-      // 新版KS API返回的chunk结构可能不同，需要适配
-      // 新版返回的字段: content, chunk_type, score, document, materialized_path 等
-      const validChunks = chunks.filter((chunk: any) => {
+
+      // 只保留 TEXT 和 TABLE 类型的 chunks
+      const validChunks = allChunks.filter((chunk: any) => {
         const hasContent = chunk.content && chunk.content.trim().length > 0;
         const isValidType = chunk.chunk_type === 'TEXT' || chunk.chunk_type === 'TABLE';
         return hasContent && isValidType;
       });
-      
+
       console.log(`有效 chunks 数量: ${validChunks.length}`);
-      
+
       // 打印前几个chunks的详细信息用于调试
       if (validChunks.length > 0) {
         console.log('\n前3个有效 chunks 详情:');
         validChunks.slice(0, 3).forEach((chunk: any, index: number) => {
           console.log(`  Chunk ${index + 1}:`);
           console.log(`    - Type: ${chunk.chunk_type}`);
-          console.log(`    - Score: ${chunk.score}`);
           console.log(`    - Content Preview: ${chunk.content?.substring(0, 100)}...`);
-          console.log(`    - Document: ${chunk.document?.name || 'N/A'}`);
         });
       }
-      
+
       let knowledgeContent = '';
       if (validChunks.length > 0) {
         // 处理有效块
@@ -595,7 +604,7 @@ export class QuestionBankController {
           }
           return content;
         });
-        
+
         knowledgeContent = processedChunks.join('\n\n');
         console.log(`\n知识内容总长度: ${knowledgeContent.length} 字符`);
       } else {
@@ -676,7 +685,7 @@ export class QuestionBankController {
         questions: formattedQuestions,
         debug: {
           documentsFound: documents.length,
-          chunksFound: chunks.length,
+          chunksFound: allChunks.length,
           validChunks: validChunks.length,
           knowledgeContentLength: knowledgeContent.length
         }

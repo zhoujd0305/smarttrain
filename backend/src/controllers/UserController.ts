@@ -7,6 +7,7 @@ import Course from '../models/Course';
 import CourseSession from '../models/CourseSession';
 import Notification from '../models/Notification';
 import sequelize, { Op } from '../models/index';
+import { QueryTypes } from 'sequelize';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { generateAvatarUrl } from '../utils/nameProcessor';
@@ -455,25 +456,26 @@ export class UserController {
       const userId = req.user?.id;
       
       // Initialize default stats
-      let totalLearningHours = 0;
       let totalLearningMinutes = 0;
       let avgExamScore = 0;
       
       try {
-        // Get total learning minutes from CourseSession table (where the actual learning duration data is stored)
-        // Only sum positive duration values to avoid negative total learning minutes
-        const totalSecondsResult = await CourseSession.sum('duration', {
-          where: {
-            userId: userId,
-            duration: { [Op.gte]: 0 } // Only include positive duration values
+        // Get total learning minutes from completed courses
+        // Sum of course.duration for all courses where course_progress.status = 'completed'
+        const result: any = await sequelize.query(
+          `SELECT COALESCE(SUM(c.duration), 0) as total_duration
+           FROM course_progress cp
+           JOIN courses c ON cp.course_id = c.id
+           WHERE cp.user_id = :userId AND cp.status = 'completed'`,
+          {
+            replacements: { userId },
+            type: QueryTypes.SELECT,
           }
-        });
-        
-        const totalSeconds = totalSecondsResult || 0;
-        totalLearningMinutes = Math.round(totalSeconds / 60); // Convert to minutes, rounded to nearest whole number
+        );
+
+        totalLearningMinutes = parseInt(result[0]?.total_duration) || 0;
       } catch (dbError: any) {
-        console.error('Database error getting user stats from CourseSession:', dbError);
-        // If table doesn't exist or other DB error, use default value
+        console.error('Database error getting user stats from CourseProgress:', dbError);
         totalLearningMinutes = 0;
       }
       
@@ -512,14 +514,12 @@ export class UserController {
       }
       
       res.status(200).json({
-        totalLearningHours,
         totalLearningMinutes,
         avgExamScore
       });
     } catch (error: any) {
       console.error('Failed to get user stats:', error);
       res.status(200).json({
-        totalLearningHours: 0,
         totalLearningMinutes: 0,
         avgExamScore: 0
       });
@@ -831,6 +831,36 @@ export class UserController {
 
       // 8. Delete course progress
       await sequelize.models.CourseProgress.destroy({ where: { user_id: userId } });
+
+      // 9. Delete point logs
+      await sequelize.models.PointLog.destroy({ where: { userId: userId } });
+
+      // 10. Delete point orders
+      await sequelize.models.PointOrder.destroy({ where: { userId: userId } });
+
+      // 11. Delete consent records
+      await sequelize.models.ConsentRecord.destroy({ where: { userId: userId } });
+
+      // 12. Delete exam exempts
+      await sequelize.models.ExamExempt.destroy({ where: { user_id: userId } });
+
+      // 13. Delete document tasks
+      await sequelize.models.DocumentTask.destroy({ where: { userId: userId } });
+
+      // 14. Delete notification dedup records
+      await sequelize.models.NotificationDedup.destroy({ where: { userId: userId } });
+
+      // 15. Clear userId in system logs (preserve audit trail, set to null)
+      await sequelize.models.SystemLog.update({ userId: null }, { where: { userId: userId } });
+
+      // 16. Delete user notification settings
+      await sequelize.models.UserNotificationSettings.destroy({ where: { userId: userId } });
+
+      // 17. Delete presence check tasks
+      await sequelize.models.PresenceCheckTask.destroy({ where: { userId: userId } });
+
+      // 18. Delete exam learning reports
+      await sequelize.models.ExamLearningReport.destroy({ where: { userId: userId } });
 
       // Get user info before deletion for logging
       const userInfo = {
@@ -1266,30 +1296,23 @@ export class UserController {
       let trendData: Array<{ date: string; duration: number }> = [];
 
       try {
-        // Get daily learning duration by date from CourseSession table
-        // This matches the data source used in getUserStats
-        const dailyStats = await CourseSession.findAll({
-          attributes: [
-            [
-              sequelize.fn('DATE', sequelize.col('start_time')),
-              'date'
-            ],
-            [
-              sequelize.fn('SUM', sequelize.col('duration')),
-              'totalSeconds'
-            ]
-          ],
-          where: {
-            userId: userId,
-            duration: { [Op.gte]: 0 }, // Only include positive duration values
-            startTime: {
-              [Op.between]: [startDate, endDate]
-            }
-          },
-          group: [sequelize.fn('DATE', sequelize.col('start_time'))],
-          order: [[sequelize.fn('DATE', sequelize.col('start_time')), 'ASC']],
-          raw: true
-        });
+        // Get daily learning duration from completed courses
+        // Group by completion date, sum course.duration
+        // Use TO_CHAR to ensure date is returned as string (YYYY-MM-DD) for frontend parsing
+        const dailyStats: any[] = await sequelize.query(
+          `SELECT TO_CHAR(DATE(cp.completed_at), 'YYYY-MM-DD') as date, SUM(c.duration) as total_duration
+           FROM course_progress cp
+           JOIN courses c ON cp.course_id = c.id
+           WHERE cp.user_id = :userId
+             AND cp.status = 'completed'
+             AND cp.completed_at BETWEEN :startDate AND :endDate
+           GROUP BY DATE(cp.completed_at)
+           ORDER BY DATE(cp.completed_at) ASC`,
+          {
+            replacements: { userId, startDate, endDate },
+            type: QueryTypes.SELECT,
+          }
+        );
 
         console.log('[学习趋势] 查询结果:', dailyStats);
 
@@ -1297,14 +1320,13 @@ export class UserController {
         trendData = dailyStats.map((item: any) => {
           return {
             date: item.date as string,
-            duration: Math.round((item.totalSeconds || 0) / 60) // Convert seconds to minutes
+            duration: parseInt(item.total_duration) || 0
           };
         });
 
         console.log('[学习趋势] 格式化后数据:', trendData);
       } catch (dbError: any) {
         console.error('Database error getting learning trend:', dbError);
-        // If table doesn't exist or other DB error, return empty trend data
         trendData = [];
       }
 

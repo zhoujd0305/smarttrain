@@ -149,6 +149,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       localStorage.setItem('token', newToken);
       setToken(newToken);
       setUser(userData);
+
+      // 标记为刚登录，用于触发登录后公告弹窗检测
+      try {
+        sessionStorage.setItem('justLoggedIn', 'true');
+      } catch (e) {
+        // sessionStorage 在隐私模式下可能不可用，静默忽略
+      }
     } catch (err: any) {
       console.error('Login error:', err);
       // The error message is already enhanced by apiService
@@ -215,7 +222,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       localStorage.setItem('token', newToken);
       setToken(newToken);
       setUser(userData);
-      
+
+      // 标记为刚登录，用于触发登录后公告弹窗检测
+      try {
+        sessionStorage.setItem('justLoggedIn', 'true');
+      } catch (e) {
+        // sessionStorage 在隐私模式下可能不可用，静默忽略
+      }
+
       // 如果有redirect URL，跳转到该URL
       if (redirectUrl) {
         window.location.href = redirectUrl;
@@ -312,6 +326,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       localStorage.setItem('token', newToken);
       setToken(newToken);
       setUser(userData);
+
+      // 标记为刚登录，用于触发登录后公告弹窗检测
+      try {
+        sessionStorage.setItem('justLoggedIn', 'true');
+      } catch (e) {
+        // sessionStorage 在隐私模式下可能不可用，静默忽略
+      }
     } catch (err: any) {
       console.error('Registration error:', err);
       const errorMessage = err.message || 'Registration failed. Please try again.';

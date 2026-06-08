@@ -7,7 +7,9 @@ import PointOrder from '../models/PointOrder';
 import SystemLog from '../models/SystemLog';
 import CourseSession from '../models/CourseSession';
 import UserCourseRecord from '../models/UserCourseRecord';
-import { Op, Sequelize } from 'sequelize';
+import CourseProgress from '../models/CourseProgress';
+import sequelize from '../models/index';
+import { Op, Sequelize, QueryTypes } from 'sequelize';
 
 class SiteDataDashboardService {
   /**
@@ -64,19 +66,31 @@ class SiteDataDashboardService {
       },
     });
 
-    // 今日学习时长（秒）
-    const todayLearningDuration = await CourseSession.sum('duration', {
-      where: {
-        createdAt: { [Op.gte]: today },
-      },
-    }) || 0;
+    // 今日学习时长（分钟）- 基于已完成课程的要求时长
+    const todayResult: any = await sequelize.query(
+      `SELECT COALESCE(SUM(c.duration), 0) as total
+       FROM course_progress cp
+       JOIN courses c ON cp.course_id = c.id
+       WHERE cp.status = 'completed' AND cp.completed_at >= :today`,
+      {
+        replacements: { today },
+        type: QueryTypes.SELECT,
+      }
+    );
+    const todayLearningDuration = parseInt(todayResult[0]?.total) || 0;
 
-    // 本周学习时长（秒）
-    const weekLearningDuration = await CourseSession.sum('duration', {
-      where: {
-        createdAt: { [Op.gte]: weekAgo },
-      },
-    }) || 0;
+    // 本周学习时长（分钟）
+    const weekResult: any = await sequelize.query(
+      `SELECT COALESCE(SUM(c.duration), 0) as total
+       FROM course_progress cp
+       JOIN courses c ON cp.course_id = c.id
+       WHERE cp.status = 'completed' AND cp.completed_at >= :weekAgo`,
+      {
+        replacements: { weekAgo },
+        type: QueryTypes.SELECT,
+      }
+    );
+    const weekLearningDuration = parseInt(weekResult[0]?.total) || 0;
 
     // 积分发放总数
     const totalPointsIssued = await PointLog.sum('amount', {
@@ -266,18 +280,20 @@ class SiteDataDashboardService {
    * 获取学习时长排行榜
    */
   async getLearningDurationLeaderboard(limit: number = 10) {
-    // 获取用户总学习时长
-    const userLearningStats = await CourseSession.findAll({
-      attributes: [
-        'userId',
-        [Sequelize.fn('SUM', Sequelize.col('duration')), 'totalDuration'],
-        [Sequelize.fn('COUNT', Sequelize.col('id')), 'sessionCount'],
-      ],
-      group: ['userId'],
-      order: [[Sequelize.fn('SUM', Sequelize.col('duration')), 'DESC']],
-      limit,
-      raw: true,
-    });
+    // 获取用户总学习时长（基于已完成课程的要求时长）
+    const userLearningStats: any[] = await sequelize.query(
+      `SELECT cp.user_id as "userId", SUM(c.duration) as "totalDuration", COUNT(*) as "sessionCount"
+       FROM course_progress cp
+       JOIN courses c ON cp.course_id = c.id
+       WHERE cp.status = 'completed'
+       GROUP BY cp.user_id
+       ORDER BY SUM(c.duration) DESC
+       LIMIT :limit`,
+      {
+        replacements: { limit },
+        type: QueryTypes.SELECT,
+      }
+    );
 
     const userIds = userLearningStats.map((s: any) => s.userId);
     const users = await User.findAll({
@@ -303,18 +319,20 @@ class SiteDataDashboardService {
    * 获取热门课程排行
    */
   async getTopCourses(limit: number = 10) {
-    const courseStats = await CourseSession.findAll({
-      attributes: [
-        'courseId',
-        [Sequelize.fn('SUM', Sequelize.col('duration')), 'totalDuration'],
-        [Sequelize.fn('COUNT', Sequelize.fn('DISTINCT', Sequelize.col('user_id'))), 'learnerCount'],
-        [Sequelize.fn('COUNT', Sequelize.col('id')), 'sessionCount'],
-      ],
-      group: ['courseId'],
-      order: [[Sequelize.fn('SUM', Sequelize.col('duration')), 'DESC']],
-      limit,
-      raw: true,
-    });
+    // 按完成课程的不同用户数排行（热门课程）
+    const courseStats: any[] = await sequelize.query(
+      `SELECT cp.course_id as "courseId", COUNT(DISTINCT cp.user_id) as "learnerCount", SUM(c.duration) as "totalDuration", COUNT(*) as "sessionCount"
+       FROM course_progress cp
+       JOIN courses c ON cp.course_id = c.id
+       WHERE cp.status = 'completed'
+       GROUP BY cp.course_id
+       ORDER BY COUNT(DISTINCT cp.user_id) DESC
+       LIMIT :limit`,
+      {
+        replacements: { limit },
+        type: QueryTypes.SELECT,
+      }
+    );
 
     const courseIds = courseStats.map((s: any) => s.courseId);
     const courses = await Course.findAll({
@@ -357,28 +375,45 @@ class SiteDataDashboardService {
       const dayEnd = new Date(dayStart);
       dayEnd.setDate(dayEnd.getDate() + 1);
 
-      // 总学习时长
-      const totalDuration = await CourseSession.sum('duration', {
-        where: {
-          createdAt: { [Op.between]: [dayStart, dayEnd] },
-        },
-      }) || 0;
+      // 总学习时长（基于完成课程的要求时长）
+      const durationResult: any = await sequelize.query(
+        `SELECT COALESCE(SUM(c.duration), 0) as total
+         FROM course_progress cp
+         JOIN courses c ON cp.course_id = c.id
+         WHERE cp.status = 'completed'
+           AND cp.completed_at BETWEEN :dayStart AND :dayEnd`,
+        {
+          replacements: { dayStart, dayEnd },
+          type: QueryTypes.SELECT,
+        }
+      );
+      const totalDuration = parseInt(durationResult[0]?.total) || 0;
 
-      // 学习会话数
-      const sessionCount = await CourseSession.count({
-        where: {
-          createdAt: { [Op.between]: [dayStart, dayEnd] },
-        },
-      });
+      // 完成课程数
+      const completedResult: any = await sequelize.query(
+        `SELECT COUNT(*) as count
+         FROM course_progress
+         WHERE status = 'completed'
+           AND completed_at BETWEEN :dayStart AND :dayEnd`,
+        {
+          replacements: { dayStart, dayEnd },
+          type: QueryTypes.SELECT,
+        }
+      );
+      const sessionCount = parseInt(completedResult[0]?.count) || 0;
 
-      // 活跃学习人数
-      const activeLearners = await CourseSession.count({
-        distinct: true,
-        col: 'userId',
-        where: {
-          createdAt: { [Op.between]: [dayStart, dayEnd] },
-        },
-      });
+      // 活跃学习人数（完成课程的不同用户数）
+      const learnersResult: any = await sequelize.query(
+        `SELECT COUNT(DISTINCT user_id) as count
+         FROM course_progress
+         WHERE status = 'completed'
+           AND completed_at BETWEEN :dayStart AND :dayEnd`,
+        {
+          replacements: { dayStart, dayEnd },
+          type: QueryTypes.SELECT,
+        }
+      );
+      const activeLearners = parseInt(learnersResult[0]?.count) || 0;
 
       data.push({
         date: dateStr,
@@ -450,66 +485,26 @@ class SiteDataDashboardService {
    * 获取部门学习统计
    */
   async getDepartmentLearningStats() {
-    const userSessions = await CourseSession.findAll({
-      include: [{
-        model: User,
-        as: 'user',
-        attributes: ['department'],
-      }],
-    });
-
-    const departmentStats: Record<string, {
-      department: string;
-      totalDuration: number;
-      learnerCount: number;
-      avgDuration: number;
-      sessionCount: number;
-    }> = {};
-
-    const userIds = [...new Set(userSessions.map((s: any) => s.userId))];
-    const users = await User.findAll({
-      where: { id: { [Op.in]: userIds } },
-      attributes: ['id', 'department'],
-    });
-    const userMap = new Map(users.map((u) => [u.id, u]));
-
-    userSessions.forEach((session: any) => {
-      const user = userMap.get(session.userId);
-      const dept = user?.department || '未分配';
-      if (!departmentStats[dept]) {
-        departmentStats[dept] = {
-          department: dept,
-          totalDuration: 0,
-          learnerCount: 0,
-          avgDuration: 0,
-          sessionCount: 0,
-        };
+    const deptStats: any[] = await sequelize.query(
+      `SELECT u.department, SUM(c.duration) as "totalDuration", COUNT(DISTINCT cp.user_id) as "learnerCount", COUNT(*) as "sessionCount"
+       FROM course_progress cp
+       JOIN courses c ON cp.course_id = c.id
+       JOIN users u ON cp.user_id = u.id
+       WHERE cp.status = 'completed'
+       GROUP BY u.department
+       ORDER BY SUM(c.duration) DESC`,
+      {
+        type: QueryTypes.SELECT,
       }
-      departmentStats[dept].totalDuration += session.duration || 0;
-      departmentStats[dept].sessionCount++;
-    });
+    );
 
-    // 计算各部门学习人数
-    for (const dept of Object.keys(departmentStats)) {
-      const deptUserIds = userSessions
-        .filter((s: any) => {
-          const user = userMap.get(s.userId);
-          return (user?.department || '未分配') === dept;
-        })
-        .map((s: any) => s.userId);
-      const uniqueUsers = [...new Set(deptUserIds)];
-      departmentStats[dept].learnerCount = uniqueUsers.length;
-      departmentStats[dept].avgDuration = uniqueUsers.length > 0
-        ? departmentStats[dept].totalDuration / uniqueUsers.length
-        : 0;
-    }
-
-    const result = Object.values(departmentStats).map((dept) => ({
-      ...dept,
-      avgDuration: Math.round(dept.avgDuration),
+    return deptStats.map((dept: any) => ({
+      department: dept.department || '未分配',
+      totalDuration: parseInt(dept.totalDuration) || 0,
+      learnerCount: parseInt(dept.learnerCount) || 0,
+      sessionCount: parseInt(dept.sessionCount) || 0,
+      avgDuration: Math.round((parseInt(dept.totalDuration) || 0) / (parseInt(dept.learnerCount) || 1)),
     }));
-
-    return result.sort((a, b) => b.totalDuration - a.totalDuration);
   }
 
   /**
@@ -564,25 +559,18 @@ class SiteDataDashboardService {
 
     const userIds = users.map((u) => u.id);
 
-    // 2. 获取这些用户的学习记录
-    const sessions = await CourseSession.findAll({
-      where: {
-        userId: { [Op.in]: userIds },
-      },
-      include: [
-        {
-          model: Course,
-          as: 'course',
-          attributes: ['id', 'title', 'author'],
-        },
-        {
-          model: User,
-          as: 'user',
-          attributes: ['id', 'name', 'email', 'department'],
-        },
-      ],
-      order: [['createdAt', 'DESC']],
-    });
+    // 2. 获取这些用户的已完成课程进度（关联课程信息）
+    const progressRecords: any[] = await sequelize.query(
+      `SELECT cp.user_id as "userId", cp.course_id as "courseId", c.title as "courseName", c.author, c.duration, cp.completed_at as "completedAt"
+       FROM course_progress cp
+       JOIN courses c ON cp.course_id = c.id
+       WHERE cp.user_id IN (:userIds) AND cp.status = 'completed'
+       ORDER BY cp.completed_at DESC`,
+      {
+        replacements: { userIds },
+        type: QueryTypes.SELECT,
+      }
+    );
 
     // 3. 按课程汇总学习数据
     const courseStats: Record<string, {
@@ -595,24 +583,24 @@ class SiteDataDashboardService {
       userIds: Set<string>;
     }> = {};
 
-    sessions.forEach((session: any) => {
-      const courseId = session.courseId;
+    progressRecords.forEach((record: any) => {
+      const courseId = record.courseId;
       if (!courseStats[courseId]) {
         courseStats[courseId] = {
           courseId,
-          courseName: session.course?.title || '未知课程',
-          author: session.course?.author || '未知作者',
+          courseName: record.courseName || '未知课程',
+          author: record.author || '未知作者',
           totalDuration: 0,
           sessionCount: 0,
           lastStudyTime: null,
           userIds: new Set(),
         };
       }
-      courseStats[courseId].totalDuration += session.duration || 0;
+      courseStats[courseId].totalDuration += record.duration || 0;
       courseStats[courseId].sessionCount++;
-      courseStats[courseId].userIds.add(session.userId);
-      if (session.endTime && (!courseStats[courseId].lastStudyTime || session.endTime > courseStats[courseId].lastStudyTime)) {
-        courseStats[courseId].lastStudyTime = session.endTime;
+      courseStats[courseId].userIds.add(record.userId);
+      if (record.completedAt && (!courseStats[courseId].lastStudyTime || record.completedAt > courseStats[courseId].lastStudyTime)) {
+        courseStats[courseId].lastStudyTime = record.completedAt;
       }
     });
 
@@ -637,17 +625,24 @@ class SiteDataDashboardService {
 
     // 5. 计算总计统计
     const totalStats = {
-      totalDuration: sessions.reduce((sum, s: any) => sum + (s.duration || 0), 0),
-      totalSessions: sessions.length,
+      totalDuration: progressRecords.reduce((sum, r: any) => sum + (r.duration || 0), 0),
+      totalSessions: progressRecords.length,
       totalCourses: Object.keys(courseStats).length,
     };
 
     // 6. 构建用户列表（包含个人统计）
-    const userList = users.map((user) => {
-      const userSessions = sessions.filter((s: any) => s.userId === user.id);
-      const userCourseIds = [...new Set(userSessions.map((s: any) => s.courseId))];
-      const totalDuration = userSessions.reduce((sum, s: any) => sum + (s.duration || 0), 0);
+    const userDurationMap: Record<string, { totalDuration: number; sessionCount: number; courseIds: Set<string> }> = {};
+    progressRecords.forEach((r: any) => {
+      if (!userDurationMap[r.userId]) {
+        userDurationMap[r.userId] = { totalDuration: 0, sessionCount: 0, courseIds: new Set() };
+      }
+      userDurationMap[r.userId].totalDuration += r.duration || 0;
+      userDurationMap[r.userId].sessionCount++;
+      userDurationMap[r.userId].courseIds.add(r.courseId);
+    });
 
+    const userList = users.map((user) => {
+      const stats = userDurationMap[user.id] || { totalDuration: 0, sessionCount: 0, courseIds: new Set() };
       return {
         id: user.id,
         name: user.name,
@@ -657,9 +652,9 @@ class SiteDataDashboardService {
         status: user.status,
         createdAt: user.createdAt,
         lastActive: user.lastActive,
-        totalDuration,
-        sessionCount: userSessions.length,
-        courseCount: userCourseIds.length,
+        totalDuration: stats.totalDuration,
+        sessionCount: stats.sessionCount,
+        courseCount: stats.courseIds.size,
       };
     });
 
@@ -693,25 +688,18 @@ class SiteDataDashboardService {
 
     const userIds = users.map((u) => u.id);
 
-    // 2. 获取所有用户的学习记录
-    const sessions = await CourseSession.findAll({
-      where: {
-        userId: { [Op.in]: userIds },
-      },
-      include: [
-        {
-          model: Course,
-          as: 'course',
-          attributes: ['id', 'title', 'author'],
-        },
-        {
-          model: User,
-          as: 'user',
-          attributes: ['id', 'name', 'email', 'department'],
-        },
-      ],
-      order: [['createdAt', 'DESC']],
-    });
+    // 2. 获取所有用户的已完成课程进度（关联课程信息）
+    const progressRecords: any[] = await sequelize.query(
+      `SELECT cp.user_id as "userId", cp.course_id as "courseId", c.title as "courseName", c.author, c.duration, cp.completed_at as "completedAt"
+       FROM course_progress cp
+       JOIN courses c ON cp.course_id = c.id
+       WHERE cp.user_id IN (:userIds) AND cp.status = 'completed'
+       ORDER BY cp.completed_at DESC`,
+      {
+        replacements: { userIds },
+        type: QueryTypes.SELECT,
+      }
+    );
 
     // 3. 按课程汇总学习数据
     const courseStats: Record<string, {
@@ -724,24 +712,24 @@ class SiteDataDashboardService {
       userIds: Set<string>;
     }> = {};
 
-    sessions.forEach((session: any) => {
-      const courseId = session.courseId;
+    progressRecords.forEach((record: any) => {
+      const courseId = record.courseId;
       if (!courseStats[courseId]) {
         courseStats[courseId] = {
           courseId,
-          courseName: session.course?.title || '未知课程',
-          author: session.course?.author || '未知作者',
+          courseName: record.courseName || '未知课程',
+          author: record.author || '未知作者',
           totalDuration: 0,
           sessionCount: 0,
           lastStudyTime: null,
           userIds: new Set(),
         };
       }
-      courseStats[courseId].totalDuration += session.duration || 0;
+      courseStats[courseId].totalDuration += record.duration || 0;
       courseStats[courseId].sessionCount++;
-      courseStats[courseId].userIds.add(session.userId);
-      if (session.endTime && (!courseStats[courseId].lastStudyTime || session.endTime > courseStats[courseId].lastStudyTime)) {
-        courseStats[courseId].lastStudyTime = session.endTime;
+      courseStats[courseId].userIds.add(record.userId);
+      if (record.completedAt && (!courseStats[courseId].lastStudyTime || record.completedAt > courseStats[courseId].lastStudyTime)) {
+        courseStats[courseId].lastStudyTime = record.completedAt;
       }
     });
 
@@ -766,17 +754,24 @@ class SiteDataDashboardService {
 
     // 5. 计算总计统计
     const totalStats = {
-      totalDuration: sessions.reduce((sum, s: any) => sum + (s.duration || 0), 0),
-      totalSessions: sessions.length,
+      totalDuration: progressRecords.reduce((sum, r: any) => sum + (r.duration || 0), 0),
+      totalSessions: progressRecords.length,
       totalCourses: Object.keys(courseStats).length,
     };
 
     // 6. 构建用户列表（包含个人统计）
-    const userList = users.map((user) => {
-      const userSessions = sessions.filter((s: any) => s.userId === user.id);
-      const userCourseIds = [...new Set(userSessions.map((s: any) => s.courseId))];
-      const totalDuration = userSessions.reduce((sum, s: any) => sum + (s.duration || 0), 0);
+    const userDurationMap: Record<string, { totalDuration: number; sessionCount: number; courseIds: Set<string> }> = {};
+    progressRecords.forEach((r: any) => {
+      if (!userDurationMap[r.userId]) {
+        userDurationMap[r.userId] = { totalDuration: 0, sessionCount: 0, courseIds: new Set() };
+      }
+      userDurationMap[r.userId].totalDuration += r.duration || 0;
+      userDurationMap[r.userId].sessionCount++;
+      userDurationMap[r.userId].courseIds.add(r.courseId);
+    });
 
+    const userList = users.map((user) => {
+      const stats = userDurationMap[user.id] || { totalDuration: 0, sessionCount: 0, courseIds: new Set() };
       return {
         id: user.id,
         name: user.name,
@@ -786,9 +781,9 @@ class SiteDataDashboardService {
         status: user.status,
         createdAt: user.createdAt,
         lastActive: user.lastActive,
-        totalDuration,
-        sessionCount: userSessions.length,
-        courseCount: userCourseIds.length,
+        totalDuration: stats.totalDuration,
+        sessionCount: stats.sessionCount,
+        courseCount: stats.courseIds.size,
       };
     });
 
@@ -814,9 +809,26 @@ class SiteDataDashboardService {
         transaction,
       });
 
-      // 2. 重置 user_course_records 表中的进度
+      // 2. 重置 course_progress 表中的完成状态
+      const [updatedProgress] = await CourseProgress.update(
+        {
+          status: 'in_progress',
+          progress: 0,
+          completedAt: null,
+        },
+        {
+          where: {
+            userId: { [Op.in]: userIds },
+            status: 'completed',
+          },
+          transaction,
+        }
+      );
+
+      // 3. 重置 user_course_records 表中的完成状态
       const [updatedRecords] = await UserCourseRecord.update(
         {
+          isFinished: false,
           finishedDuration: 0,
         },
         {
@@ -832,6 +844,7 @@ class SiteDataDashboardService {
       return {
         clearedCount: userIds.length,
         deletedSessions,
+        updatedProgress,
         updatedRecords,
       };
     } catch (error) {

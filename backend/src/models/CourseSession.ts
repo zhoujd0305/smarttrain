@@ -22,6 +22,14 @@ class CourseSession extends Model {
   public lastHeartbeatAt!: Date | null;
   public nextPresenceCheckAt!: Date | null;
   public lastPresenceCheckAt!: Date | null;
+
+  // ===== 倒计时模式新增字段 =====
+  public remainingTime!: number;
+  public windowDeadlineAt!: Date;
+  public status!: 'counting_down' | 'paused' | 'completed' | 'expired';
+  public pausedAt!: Date | null;
+  public lastResumedAt!: Date | null;
+
   public readonly createdAt!: Date;
   public readonly updatedAt!: Date;
 
@@ -143,6 +151,43 @@ CourseSession.init(
       defaultValue: null,
       field: 'last_presence_check_at',
       comment: '最后一次触发检测的时间',
+    },
+
+    // ===== 倒计时模式新增字段 =====
+    remainingTime: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 0,
+      field: 'remaining_time',
+      comment: '倒计时剩余秒数',
+    },
+    windowDeadlineAt: {
+      type: DataTypes.DATE,
+      allowNull: false,
+      defaultValue: () => new Date(Date.now() + 24 * 60 * 60 * 1000),
+      field: 'window_deadline_at',
+      comment: '24h学习窗口期截止时间',
+    },
+    status: {
+      type: DataTypes.ENUM('counting_down', 'paused', 'completed', 'expired'),
+      allowNull: false,
+      defaultValue: 'counting_down',
+      field: 'status',
+      comment: '倒计时会话状态',
+    },
+    pausedAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+      defaultValue: null,
+      field: 'paused_at',
+      comment: '最后一次暂停的时间',
+    },
+    lastResumedAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+      defaultValue: null,
+      field: 'last_resumed_at',
+      comment: '最后一次恢复/开始倒计时的时间，用于计算实际剩余时间',
     },
   },
   {

@@ -99,18 +99,16 @@ interface SearchResult {
   totalStats: TotalStats;
 }
 
-// 格式化时长显示
-const formatDuration = (seconds: number): string => {
-  if (!seconds || seconds === 0) return '0分钟';
+// 格式化时长显示 - 后端返回的数据单位已经是分钟
+const formatDuration = (minutes: number): string => {
+  if (!minutes || minutes === 0) return '0分钟';
 
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = seconds % 60;
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
 
   const parts: string[] = [];
   if (hours > 0) parts.push(`${hours}小时`);
-  if (minutes > 0) parts.push(`${minutes}分钟`);
-  if (secs > 0 && hours === 0) parts.push(`${secs}秒`);
+  if (mins > 0) parts.push(`${mins}分钟`);
 
   return parts.join('') || '0分钟';
 };

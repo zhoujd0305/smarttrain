@@ -39,6 +39,7 @@ import {
   AreaChart,
 } from 'recharts';
 import { useAuth } from '../context/AuthContext';
+import { exportApi } from '../../services/apiService';
 
 // 模块加载状态类型
 interface ModuleState<T> {
@@ -709,8 +710,8 @@ const LeaderboardItem: React.FC<{
   );
 };
 
-// 数据转换工具函数
-const transformDurationToMinutes = (seconds: number): number => Math.floor((seconds || 0) / 60);
+// 数据转换工具函数 - 后端已返回分钟，直接取整
+const formatDuration = (minutes: number): number => Math.round(minutes || 0);
 
 const SiteDataDashboard: React.FC = () => {
   const { token } = useAuth();
@@ -816,8 +817,8 @@ const SiteDataDashboard: React.FC = () => {
         monthNewUsers: overview?.users.monthNew || 0,
         todayActive: overview?.users.todayActive || 0,
         weekActive: overview?.users.weekActive || 0,
-        weekDurationMinutes: transformDurationToMinutes(overview?.learning.weekDuration),
-        todayDurationMinutes: transformDurationToMinutes(overview?.learning.todayDuration),
+        weekDurationMinutes: formatDuration(overview?.learning.weekDuration),
+        todayDurationMinutes: formatDuration(overview?.learning.todayDuration),
         totalPointsIssued: overview?.points.totalIssued || 0,
         totalPointsSpent: overview?.points.totalSpent || 0,
         totalCourses: overview?.content.totalCourses || 0,
@@ -827,7 +828,7 @@ const SiteDataDashboard: React.FC = () => {
       learningLeaderboard: filterValidData(
         (learningLeaderboardState.data || []).map(item => ({
           ...item,
-          displayValue: transformDurationToMinutes(item.totalDuration),
+          displayValue: formatDuration(item.totalDuration),
           valueLabel: '分钟',
         })),
         'displayValue'
@@ -836,7 +837,7 @@ const SiteDataDashboard: React.FC = () => {
       topCourses: filterValidData(
         (topCoursesState.data || []).map(course => ({
           ...course,
-          displayValue: transformDurationToMinutes(course.totalDuration),
+          displayValue: formatDuration(course.totalDuration),
           valueLabel: '分钟',
         })),
         'displayValue'
@@ -894,6 +895,56 @@ const SiteDataDashboard: React.FC = () => {
           💡 核心数据已就绪，部分非关键模块仍在加载或获取失败
         </Alert>
       )}
+
+      {/* 标题栏 + 导出按钮 */}
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2.5 }}>
+        <Typography
+          variant="h5"
+          sx={{
+            fontWeight: 700,
+            color: THEME.text.primary,
+            fontSize: '1.25rem',
+          }}
+        >
+          数据概览
+        </Typography>
+        <button
+          onClick={async () => {
+            try {
+              await exportApi.exportTrainingRecords();
+            } catch (error: any) {
+              console.error('导出失败:', error);
+              alert(error.message || '导出失败，请重试');
+            }
+          }}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '8px 16px',
+            borderRadius: '8px',
+            fontSize: '0.875rem',
+            fontWeight: 600,
+            cursor: 'pointer',
+            border: 'none',
+            color: '#fff',
+            background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)',
+            boxShadow: '0 4px 12px rgba(196, 30, 58, 0.3)',
+            transition: 'all 0.2s ease',
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.transform = 'translateY(-2px)';
+            e.currentTarget.style.boxShadow = '0 6px 16px rgba(196, 30, 58, 0.4)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = 'translateY(0)';
+            e.currentTarget.style.boxShadow = '0 4px 12px rgba(196, 30, 58, 0.3)';
+          }}
+        >
+          <span>📊</span>
+          导出全站培训记录
+        </button>
+      </Box>
 
       {/* 概览卡片 */}
       <Grid container spacing={2.5} sx={{ mb: 3 }}>

@@ -90,7 +90,7 @@ const SiteAnalysisReportModal: React.FC<SiteAnalysisReportModalProps> = ({
       <div className="bg-[#fdf8f8] rounded-2xl w-full max-w-2xl mx-4 max-h-[90vh] flex flex-col">
         {/* 头部 */}
         <div className="flex items-center justify-between p-6 border-b border-[rgba(196,30,58,0.1)]">
-          <h2 className="text-xl font-bold text-[#2d1810]">生成全站数据分析报告</h2>
+          <h2 className="text-xl font-bold text-[#2d1810]">生成全站培训效果分析报告</h2>
           <button
             onClick={handleClose}
             className="w-8 h-8 rounded-full bg-[rgba(196,30,58,0.08)] hover:bg-[rgba(196,30,58,0.15)] flex items-center justify-center text-[#8b6b6b] transition-all hover:-translate-y-0.5"
@@ -224,9 +224,9 @@ const SiteAnalysisReportModal: React.FC<SiteAnalysisReportModalProps> = ({
               <div className="text-sm text-[#5c4033]">
                 <p className="font-medium mb-1">报告生成说明：</p>
                 <ul className="space-y-1 text-[#8b6b6b]">
-                  <li>• 全站数据分析报告包含：用户活跃度、课程学习情况、考试统计、知识点掌握情况等</li>
+                  <li>• 全站培训效果报告包含：培训覆盖率、学习完成度、考试达标情况、部门效能对比、培训风险预警等</li>
                   <li>• 报告生成时间约为30-60秒，请耐心等待</li>
-                  <li>• 生成的报告支持 Markdown 和 PDF 格式下载</li>
+                  <li>• 生成的报告支持 Markdown 格式查看与下载</li>
                 </ul>
               </div>
             </div>

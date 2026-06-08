@@ -185,6 +185,10 @@ const PersonalCenter: React.FC<{ initialTab?: 'overview' | 'messages' | 'setting
   // 新增：通知管理弹窗状态
   const [showNotificationManage, setShowNotificationManage] = useState(false);
 
+  // 新增：消息详情弹窗状态
+  const [detailModalOpen, setDetailModalOpen] = useState(false);
+  const [selectedNotification, setSelectedNotification] = useState<NotificationMsg | null>(null);
+
   // 预定义的密保问题选项
   const securityQuestionOptions = [
     '您母亲的姓名是什么？',
@@ -850,6 +854,26 @@ const PersonalCenter: React.FC<{ initialTab?: 'overview' | 'messages' | 'setting
     setShowClearAllConfirm(false);
   };
 
+  // 关闭消息详情弹窗
+  const closeDetailModal = () => {
+    setDetailModalOpen(false);
+    setSelectedNotification(null);
+  };
+
+  // 在详情弹窗内标记已读/未读
+  const handleToggleReadInModal = async () => {
+    if (!selectedNotification) return;
+    await toggleReadStatus(selectedNotification.id);
+    setSelectedNotification(prev => prev ? { ...prev, read: !prev.read } : null);
+  };
+
+  // 在详情弹窗内删除消息
+  const handleDeleteInModal = () => {
+    if (!selectedNotification) return;
+    openDeleteConfirm(selectedNotification.id);
+    closeDetailModal();
+  };
+
   return (
     <div className="h-full flex flex-col lg:flex-row gap-6 animate-fade-in">
       {/* Sidebar Profile Card */}
@@ -941,7 +965,7 @@ const PersonalCenter: React.FC<{ initialTab?: 'overview' | 'messages' | 'setting
                       <div className="flex items-center justify-between mb-4">
                         <div className="p-2 rounded-lg" style={{ backgroundColor: 'rgba(255,255,255,0.2)' }}><i className="fas fa-clock text-xl"></i></div>
                       </div>
-                      <div className="text-4xl font-bold mb-1">{(userStats?.totalLearningHours || 0) * 60}</div>
+                      <div className="text-4xl font-bold mb-1">{userStats?.totalLearningMinutes || 0}</div>
                       <div className="text-sm opacity-90">总学习时长 (分钟)</div>
                     </div>
                   <div className="rounded-2xl p-6 text-white shadow-lg" style={{ background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)', boxShadow: '0 8px 24px rgba(245, 158, 11, 0.2)' }}>
@@ -1123,8 +1147,12 @@ const PersonalCenter: React.FC<{ initialTab?: 'overview' | 'messages' | 'setting
                  ) : notifications.length > 0 ? (
                     <div className="space-y-2">
                       {notifications.map(msg => (
-                        <div 
+                        <div
                           key={msg.id}
+                          onClick={() => {
+                            setSelectedNotification(msg);
+                            setDetailModalOpen(true);
+                          }}
                           className={`p-3 rounded-lg border transition-all cursor-pointer hover:shadow-sm ${msg.read ? 'bg-white border-gray-100' : 'bg-blue-50/30 border-blue-100'}`}
                         >
                            <div className="flex items-start gap-3">
@@ -1660,6 +1688,82 @@ const PersonalCenter: React.FC<{ initialTab?: 'overview' | 'messages' | 'setting
                 className="w-full py-2.5 bg-blue-500 hover:bg-blue-600 text-white rounded-lg text-sm font-medium transition-colors"
               >
                 完成
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 消息详情弹窗 */}
+      {detailModalOpen && selectedNotification && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}
+        >
+          <div className="bg-white rounded-2xl w-full max-w-lg max-h-[85vh] flex flex-col shadow-2xl">
+            {/* 头部 */}
+            <div className="flex items-center justify-between p-5 border-b border-gray-100 shrink-0">
+              <div className="flex items-center gap-2">
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs ${
+                  selectedNotification.type === 'course' ? 'bg-blue-100 text-blue-600' :
+                  selectedNotification.type === 'reminder' ? 'bg-green-100 text-green-600' :
+                  selectedNotification.type === 'announcement' ? 'bg-orange-100 text-orange-600' :
+                  'bg-gray-100 text-gray-600'
+                }`}>
+                  <i className={`fas ${
+                    selectedNotification.type === 'course' ? 'fa-graduation-cap' :
+                    selectedNotification.type === 'reminder' ? 'fa-clock' :
+                    selectedNotification.type === 'announcement' ? 'fa-bullhorn' :
+                    'fa-bell'
+                  }`}></i>
+                </div>
+                <span className="text-sm font-medium text-gray-600">
+                  {NOTIFICATION_TYPE_CONFIG[selectedNotification.type as NotificationType]?.label || '通知'}
+                </span>
+              </div>
+              <button
+                onClick={closeDetailModal}
+                className="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+              >
+                <i className="fas fa-times"></i>
+              </button>
+            </div>
+
+            {/* 内容区 */}
+            <div className="flex-1 overflow-y-auto p-5">
+              <h3 className={`text-lg font-bold mb-3 ${!selectedNotification.read ? 'text-gray-900' : 'text-gray-700'}`}>
+                {selectedNotification.title}
+              </h3>
+              <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">
+                {selectedNotification.content}
+              </p>
+              <div className="mt-4 flex items-center gap-2 text-xs text-gray-400">
+                <span>{selectedNotification.sender || '系统'}</span>
+                <span>·</span>
+                <span>{selectedNotification.timestamp}</span>
+              </div>
+            </div>
+
+            {/* 底部操作 */}
+            <div className="flex justify-end gap-2 p-4 border-t border-gray-100 shrink-0">
+              <button
+                onClick={handleToggleReadInModal}
+                disabled={togglingNotificationId === selectedNotification.id}
+                className="px-4 py-2 text-sm text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors disabled:opacity-50"
+              >
+                {togglingNotificationId === selectedNotification.id ? (
+                  <i className="fas fa-spinner fa-spin mr-1"></i>
+                ) : (
+                  <i className={`far mr-1 ${selectedNotification.read ? 'fa-envelope' : 'fa-envelope-open'}`}></i>
+                )}
+                {selectedNotification.read ? '标记为未读' : '标记为已读'}
+              </button>
+              <button
+                onClick={handleDeleteInModal}
+                className="px-4 py-2 text-sm text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+              >
+                <i className="far fa-trash-alt mr-1"></i>
+                删除
               </button>
             </div>
           </div>
