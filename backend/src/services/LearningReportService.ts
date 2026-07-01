@@ -749,7 +749,8 @@ ${wrongQuestionsText || '本次考试没有错题，表现优秀！'}
       'single': '单选题',
       'multiple': '多选题',
       'judgment': '判断题',
-      'fill': '填空题',
+      'fill': '填空题（单空）',
+      'fill_multi': '填空题（多空）',
       'essay': '问答题'
     };
     return typeMap[type] || type;

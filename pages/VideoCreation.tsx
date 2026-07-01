@@ -6,6 +6,7 @@ import { generateExamQuestions } from '../services/deepseekService';
 import { fileApi } from '../services/apiService';
 import { useAuth } from '../src/context/AuthContext';
 import { useNotification } from '../src/context/NotificationContext';
+import { countBlanks } from '../src/utils/questionTypeMapping';
 
 interface VideoCreationProps {
     onSave: (course: Course, exam?: Exam | null) => void;
@@ -60,8 +61,10 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
   
   // Exam Generation Counts
   const [countChoice, setCountChoice] = useState(3);
+  const [countMultipleChoice, setCountMultipleChoice] = useState(0);
   const [countTrueFalse, setCountTrueFalse] = useState(1);
-  const [countFillInBlank, setCountFillInBlank] = useState(1);
+  const [countFillInBlankSingle, setCountFillInBlankSingle] = useState(1);
+  const [countFillInBlankMulti, setCountFillInBlankMulti] = useState(0);
   
   // New Exam Configuration State
   const [examDuration, setExamDuration] = useState<number>(15); // Default 15 mins
@@ -322,8 +325,10 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
       // Call AI Service with counts and abort signal
       const aiQuestions = await generateExamQuestions(courseTitle, {
         choice: countChoice,
+        multipleChoice: countMultipleChoice,
         trueFalse: countTrueFalse,
-        fillInBlank: countFillInBlank
+        fillInBlankSingle: countFillInBlankSingle,
+        fillInBlankMulti: countFillInBlankMulti
       }, abortController.signal);
       
       // Clear progress interval
@@ -372,20 +377,30 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
       }]);
   };
 
+  const getBlankCount = (text: string): number => {
+      return (text.match(/____/g) || []).length || 2;
+  };
+
   const updateQuestion = (id: string, field: keyof Question, value: any) => {
       setQuestions(questions.map(q => {
           if (q.id !== id) return q;
-          
+
           const updatedQ = { ...q, [field]: value };
-          
+
           // Reset options if type changes
           if (field === 'type') {
               if (value === 'true_false') {
                   updatedQ.options = ['正确', '错误'];
                   updatedQ.correctAnswer = '正确';
-              } else if (value === 'fill_in_the_blank') {
+              } else if (value === 'fill_in_the_blank_single') {
                   updatedQ.options = [];
                   updatedQ.correctAnswer = '';
+              } else if (value === 'fill_in_the_blank_multi') {
+                  updatedQ.options = [];
+                  updatedQ.correctAnswer = '[]';
+              } else if (value === 'multiple_choice') {
+                  updatedQ.options = ['', '', '', ''];
+                  updatedQ.correctAnswer = '[]';
               } else {
                   updatedQ.options = ['', '', '', ''];
                   updatedQ.correctAnswer = '';
@@ -1227,18 +1242,26 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                             生成题目
                         </button>
                      </div>
-                     <div className="grid grid-cols-3 gap-6">
+                     <div className="grid grid-cols-5 gap-4">
                          <div>
                             <label className="block text-xs font-bold text-gray-500 mb-1">单选题数量</label>
                             <input type="number" min="0" value={countChoice} onChange={e => setCountChoice(Number(e.target.value))} className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-purple-400" />
+                         </div>
+                         <div>
+                            <label className="block text-xs font-bold text-gray-500 mb-1">多选题数量</label>
+                            <input type="number" min="0" value={countMultipleChoice} onChange={e => setCountMultipleChoice(Number(e.target.value))} className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-purple-400" />
                          </div>
                          <div>
                             <label className="block text-xs font-bold text-gray-500 mb-1">判断题数量</label>
                             <input type="number" min="0" value={countTrueFalse} onChange={e => setCountTrueFalse(Number(e.target.value))} className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-purple-400" />
                          </div>
                          <div>
-                            <label className="block text-xs font-bold text-gray-500 mb-1">填空题数量</label>
-                            <input type="number" min="0" value={countFillInBlank} onChange={e => setCountFillInBlank(Number(e.target.value))} className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-purple-400" />
+                            <label className="block text-xs font-bold text-gray-500 mb-1">单空填空题数量</label>
+                            <input type="number" min="0" value={countFillInBlankSingle} onChange={e => setCountFillInBlankSingle(Number(e.target.value))} className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-purple-400" />
+                         </div>
+                         <div>
+                            <label className="block text-xs font-bold text-gray-500 mb-1">多空填空题数量</label>
+                            <input type="number" min="0" value={countFillInBlankMulti} onChange={e => setCountFillInBlankMulti(Number(e.target.value))} className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-purple-400" />
                          </div>
                      </div>
                 </div>
@@ -1278,14 +1301,16 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                                         <div className="flex-1 space-y-4">
                                             {/* Question Type Selector */}
                                             <div className="flex items-center gap-2 mb-2">
-                                                <select 
+                                                <select
                                                     value={q.type}
                                                     onChange={(e) => updateQuestion(q.id, 'type', e.target.value)}
                                                     className="text-xs bg-white border border-gray-300 rounded px-2 py-1 text-gray-600 outline-none"
                                                 >
                                                     <option value="single_choice">单选题</option>
+                                                    <option value="multiple_choice">多选题</option>
                                                     <option value="true_false">判断题</option>
-                                                    <option value="fill_in_the_blank">填空题</option>
+                                                    <option value="fill_in_the_blank_single">填空题（单空）</option>
+                                                    <option value="fill_in_the_blank_multi">填空题（多空）</option>
                                                 </select>
                                                 <span className="text-xs text-red-400 ml-2">* 请务必设置正确答案</span>
                                             </div>
@@ -1294,10 +1319,10 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                                             <input 
                                                 value={q.text} 
                                                 onChange={(e) => updateQuestion(q.id, 'text', e.target.value)}
-                                                placeholder={q.type === 'fill_in_the_blank' ? "请输入题目，使用四个下划线 ____ 代表填空位置" : "请输入题目内容..."}
+                                                placeholder={q.type === 'fill_in_the_blank_single' || q.type === 'fill_in_the_blank_multi' ? "请输入题目，使用四个下划线 ____ 代表填空位置" : "请输入题目内容..."}
                                                 className="w-full bg-transparent border-b border-gray-300 focus:border-primary px-1 py-1 font-medium text-gray-800 outline-none"
                                             />
-                                            {q.type === 'fill_in_the_blank' && (
+                                            {(q.type === 'fill_in_the_blank_single' || q.type === 'fill_in_the_blank_multi') && (
                                                 <p className="text-[10px] text-gray-400 mt-1"><i className="fas fa-info-circle"></i> 提示：请在题目文本中使用 <strong>____</strong> 表示空格</p>
                                             )}
                                             
@@ -1305,7 +1330,7 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                                             <div className="space-y-2">
                                                 {q.type === 'single_choice' && q.options.map((opt, i) => (
                                                     <div key={i} className="flex items-center gap-3">
-                                                        <div 
+                                                        <div
                                                             onClick={() => updateQuestion(q.id, 'correctAnswer', opt)}
                                                             className={`cursor-pointer w-6 h-6 rounded-full border flex items-center justify-center shrink-0 transition-all ${q.correctAnswer === opt && opt !== '' ? 'bg-green-500 border-green-500 text-white' : 'border-gray-300 text-transparent hover:border-green-400'}`}
                                                             title="点击设为正确答案"
@@ -1314,7 +1339,7 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                                                         </div>
                                                         <div className={`flex-1 flex items-center bg-white border rounded-lg px-3 py-2 transition-all ${q.correctAnswer === opt && opt !== '' ? 'border-green-400 ring-1 ring-green-100' : 'border-gray-200'}`}>
                                                             <span className="text-gray-400 text-xs font-mono mr-2">{String.fromCharCode(65 + i)}.</span>
-                                                            <input 
+                                                            <input
                                                                 value={opt}
                                                                 onChange={(e) => updateOption(q.id, i, e.target.value)}
                                                                 placeholder={`选项 ${i+1}`}
@@ -1325,15 +1350,47 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                                                     </div>
                                                 ))}
 
+                                                {q.type === 'multiple_choice' && (q.options || []).map((opt: any, i: number) => {
+                                                    let selectedOpts: string[] = [];
+                                                    try { selectedOpts = JSON.parse(q.correctAnswer || '[]'); } catch {}
+                                                    if (!Array.isArray(selectedOpts)) selectedOpts = [];
+                                                    return (
+                                                        <div key={i} className="flex items-center gap-3">
+                                                            <div
+                                                                onClick={() => {
+                                                                    const newSelected = selectedOpts.includes(opt)
+                                                                        ? selectedOpts.filter((v: string) => v !== opt)
+                                                                        : [...selectedOpts, opt];
+                                                                    updateQuestion(q.id, 'correctAnswer', JSON.stringify(newSelected));
+                                                                }}
+                                                                className={`cursor-pointer w-6 h-6 rounded border flex items-center justify-center shrink-0 transition-all ${selectedOpts.includes(opt) && opt !== '' ? 'bg-green-500 border-green-500 text-white' : 'border-gray-300 text-transparent hover:border-green-400'}`}
+                                                                title="点击设为正确答案"
+                                                            >
+                                                                <i className="fas fa-check text-xs"></i>
+                                                            </div>
+                                                            <div className={`flex-1 flex items-center bg-white border rounded-lg px-3 py-2 transition-all ${selectedOpts.includes(opt) && opt !== '' ? 'border-green-400 ring-1 ring-green-100' : 'border-gray-200'}`}>
+                                                                <span className="text-gray-400 text-xs font-mono mr-2">{String.fromCharCode(65 + i)}.</span>
+                                                                <input
+                                                                    value={opt}
+                                                                    onChange={(e) => updateOption(q.id, i, e.target.value)}
+                                                                    placeholder={`选项 ${i+1}`}
+                                                                    className="flex-1 bg-transparent outline-none text-sm"
+                                                                />
+                                                                {selectedOpts.includes(opt) && opt !== '' && <span className="text-xs text-green-600 font-bold ml-2">正确答案</span>}
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+
                                                 {q.type === 'true_false' && (
                                                     <div className="flex gap-4 pt-2">
                                                         {['正确', '错误'].map((opt) => (
-                                                            <button 
-                                                                key={opt} 
+                                                            <button
+                                                                key={opt}
                                                                 onClick={() => updateQuestion(q.id, 'correctAnswer', opt)}
                                                                 className={`flex items-center gap-2 px-6 py-2 rounded-lg border transition-all ${
-                                                                    q.correctAnswer === opt 
-                                                                    ? 'bg-green-50 border-green-500 text-green-700 font-bold shadow-sm' 
+                                                                    q.correctAnswer === opt
+                                                                    ? 'bg-green-50 border-green-500 text-green-700 font-bold shadow-sm'
                                                                     : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
                                                                 }`}
                                                             >
@@ -1345,10 +1402,10 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                                                     </div>
                                                 )}
 
-                                                {q.type === 'fill_in_the_blank' && (
+                                                {q.type === 'fill_in_the_blank_single' && (
                                                     <div className="pt-2">
                                                         <label className="text-xs text-gray-500 font-bold block mb-1">参考答案 (用于匹配学员填写的单词)</label>
-                                                        <input 
+                                                        <input
                                                             type="text"
                                                             value={q.correctAnswer}
                                                             onChange={(e) => updateQuestion(q.id, 'correctAnswer', e.target.value)}
@@ -1357,6 +1414,32 @@ const VideoCreation: React.FC<VideoCreationProps> = ({ onSave, initialData, init
                                                         />
                                                     </div>
                                                 )}
+
+                                                {q.type === 'fill_in_the_blank_multi' && (() => {
+                                                    const blankCount = getBlankCount(q.text);
+                                                    let answers: string[] = [];
+                                                    try { answers = JSON.parse(q.correctAnswer || '[]'); } catch {}
+                                                    if (!Array.isArray(answers)) answers = [];
+                                                    return (
+                                                        <div className="pt-2 space-y-2">
+                                                            <label className="text-xs text-gray-500 font-bold block mb-1">各空答案</label>
+                                                            {Array.from({ length: blankCount }).map((_, idx) => (
+                                                                <input
+                                                                    key={idx}
+                                                                    type="text"
+                                                                    value={answers[idx] || ''}
+                                                                    onChange={(e) => {
+                                                                        const newAnswers = [...answers];
+                                                                        newAnswers[idx] = e.target.value;
+                                                                        updateQuestion(q.id, 'correctAnswer', JSON.stringify(newAnswers));
+                                                                    }}
+                                                                    placeholder={`第 ${idx + 1} 空答案`}
+                                                                    className="w-full bg-white border border-gray-200 rounded-lg p-3 text-sm outline-none focus:border-primary mb-1"
+                                                                />
+                                                            ))}
+                                                        </div>
+                                                    );
+                                                })()}
                                             </div>
                                         </div>
                                     </div>

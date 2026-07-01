@@ -79,12 +79,20 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
     requireCourseCompletion: false,
     status: 'draft' as const,
     questions: [] as Question[],
-    totalQuestions: 0
+    totalQuestions: 0,
+    examPaperType: 'online' as 'online' | 'manual_upload',
+    pdfUrl: null as string | null,
+    scoreReleaseMode: 'immediate' as 'immediate' | 'manual_review',
   });
   
   // 考试创建步骤
   const [examCreationStep, setExamCreationStep] = useState<'info' | 'questions' | 'publish'>('info');
-  
+
+  // 手动上传考卷相关状态
+  const [answerSheetQuestions, setAnswerSheetQuestions] = useState<Question[]>([]);
+  const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [pdfUploadError, setPdfUploadError] = useState<string | null>(null);
+
   // 模态框状态
   const [isExamModalMinimized, setIsExamModalMinimized] = useState(false);
   
@@ -101,13 +109,17 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
   
   // 题目数量配置
   const [countChoice, setCountChoice] = useState(2);
+  const [countMultipleChoice, setCountMultipleChoice] = useState(0);
   const [countTrueFalse, setCountTrueFalse] = useState(1);
   const [countFillInBlank, setCountFillInBlank] = useState(0);
-  
+  const [countFillInBlankMulti, setCountFillInBlankMulti] = useState(0);
+
   // 抽题数量配置
   const [countExtractChoice, setCountExtractChoice] = useState(3);
+  const [countExtractMultipleChoice, setCountExtractMultipleChoice] = useState(0);
   const [countExtractTrueFalse, setCountExtractTrueFalse] = useState(1);
   const [countExtractFillInBlank, setCountExtractFillInBlank] = useState(1);
+  const [countExtractFillInBlankMulti, setCountExtractFillInBlankMulti] = useState(0);
   
   // 文档基于出题状态
   const [selectedDocuments, setSelectedDocuments] = useState<any[]>([]);
@@ -115,8 +127,10 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
     totalQuestions: 10,
     questionTypes: [
       { type: 'single_choice', count: 5, percentage: 50 },
+      { type: 'multiple_choice', count: 0, percentage: 0 },
       { type: 'true_false', count: 3, percentage: 30 },
-      { type: 'fill_in_the_blank', count: 2, percentage: 20 }
+      { type: 'fill_in_the_blank_single', count: 2, percentage: 20 },
+      { type: 'fill_in_the_blank_multi', count: 0, percentage: 0 }
     ]
   });
   const [generationTaskId, setGenerationTaskId] = useState<string | null>(null);
@@ -132,8 +146,10 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
     totalQuestions: 10,
     questionTypes: [
       { type: 'single_choice', count: 5, percentage: 50 },
+      { type: 'multiple_choice', count: 0, percentage: 0 },
       { type: 'true_false', count: 3, percentage: 30 },
-      { type: 'fill_in_the_blank', count: 2, percentage: 20 }
+      { type: 'fill_in_the_blank_single', count: 2, percentage: 20 },
+      { type: 'fill_in_the_blank_multi', count: 0, percentage: 0 }
     ]
   });
   const [bankGenerationTaskId, setBankGenerationTaskId] = useState<string | null>(null);
@@ -172,7 +188,7 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
   const [showQuestionBankDetails, setShowQuestionBankDetails] = useState(false);
   const [bankQuestions, setBankQuestions] = useState<any[]>([]);
   const [currentBankId, setCurrentBankId] = useState<string | null>(null);
-  const [selectedQuestionType, setSelectedQuestionType] = useState<'single' | 'judgment' | 'fill'>('single');
+  const [selectedQuestionType, setSelectedQuestionType] = useState<'single' | 'multiple' | 'judgment' | 'fill' | 'fill_multi'>('single');
   const [isLoadingBankQuestions, setIsLoadingBankQuestions] = useState(false);
   // 题目编辑状态
   const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
@@ -344,19 +360,28 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
     setCreateResourceError(null);
     
     try {
+      // 根据考卷类型确定题目和附加字段
+      const isManualUpload = newExamData.examPaperType === 'manual_upload';
+      const questions = isManualUpload ? answerSheetQuestions : newExamData.questions;
+      const hasShortAnswer = answerSheetQuestions.some((q: Question) => q.type === 'short_answer');
+      const effectiveScoreReleaseMode = hasShortAnswer ? 'manual_review' : newExamData.scoreReleaseMode;
+
       // 创建或更新考试对象
       const examData = {
         title: newExamData.title,
         courseId,
-        questionBankId: newExamData.questionBankId,
+        questionBankId: isManualUpload ? null : newExamData.questionBankId,
         durationMinutes: newExamData.durationMinutes,
         allowedAttempts: newExamData.allowedAttempts,
         passingScore: newExamData.passingScore,
         deadline: newExamData.deadline,
         requireCourseCompletion: newExamData.requireCourseCompletion,
-        questions: newExamData.questions,
-        totalQuestions: newExamData.questions.length,
-        status: action === 'publish' ? 'pending' : 'draft'
+        questions: questions,
+        totalQuestions: questions.length,
+        status: action === 'publish' ? 'pending' : 'draft',
+        examPaperType: newExamData.examPaperType,
+        pdfUrl: isManualUpload ? newExamData.pdfUrl : null,
+        scoreReleaseMode: effectiveScoreReleaseMode,
       };
       
       let result;
@@ -404,9 +429,15 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
       requireCourseCompletion: false,
       status: 'draft',
       questions: [],
-      totalQuestions: 0
+      totalQuestions: 0,
+      examPaperType: 'online',
+      pdfUrl: null,
+      scoreReleaseMode: 'immediate',
     });
     setExamCreationStep('info');
+    setAnswerSheetQuestions([]);
+    setUploadingPdf(false);
+    setPdfUploadError(null);
   };
   
   // 取消生成题目
@@ -481,7 +512,78 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
       totalQuestions: prev.questions.length - 1
     }));
   };
-  
+
+  // ===== 手动上传考卷：PDF 上传 =====
+  const handlePdfUpload = async (file: File) => {
+    if (file.type !== 'application/pdf') {
+      setPdfUploadError('请上传 PDF 格式的文件');
+      return;
+    }
+    if (file.size > 50 * 1024 * 1024) {
+      setPdfUploadError('PDF 文件大小不能超过 50MB');
+      return;
+    }
+
+    setUploadingPdf(true);
+    setPdfUploadError(null);
+    try {
+      const result = await examApi.uploadPdf(file);
+      setNewExamData(prev => ({ ...prev, pdfUrl: result.url }));
+    } catch (error: any) {
+      console.error('PDF upload failed:', error);
+      setPdfUploadError(error.message || '上传失败，请重试');
+    } finally {
+      setUploadingPdf(false);
+    }
+  };
+
+  const handlePdfDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (file) handlePdfUpload(file);
+  };
+
+  // ===== 手动上传考卷：答题卡题目管理 =====
+  const EMPTY_QUESTION = (): Question => ({
+    id: `q-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+    text: '',
+    type: 'single_choice',
+    options: ['', '', '', ''],
+    correctAnswer: '',
+    score: 10,
+    analysis: ''
+  });
+
+  const addAnswerSheetQuestion = () => {
+    setAnswerSheetQuestions(prev => [...prev, EMPTY_QUESTION()]);
+  };
+
+  const updateAnswerSheetQuestion = (id: string, field: string, value: any) => {
+    setAnswerSheetQuestions(prev => prev.map(q => {
+      if (q.id !== id) return q;
+      const updated = { ...q, [field]: value };
+      if (field === 'type') {
+        // 手动上传模式下，所有题型均不维护选项列表，管理员直接填写正确答案字符串
+        updated.options = [];
+        updated.correctAnswer = '';
+      }
+      return updated;
+    }));
+  };
+
+  const removeAnswerSheetQuestion = (id: string) => {
+    setAnswerSheetQuestions(prev => prev.filter(q => q.id !== id));
+  };
+
+  const moveAnswerSheetQuestion = (index: number, direction: 'up' | 'down') => {
+    if (direction === 'up' && index === 0) return;
+    if (direction === 'down' && index === answerSheetQuestions.length - 1) return;
+    const newQuestions = [...answerSheetQuestions];
+    const targetIndex = direction === 'up' ? index - 1 : index + 1;
+    [newQuestions[index], newQuestions[targetIndex]] = [newQuestions[targetIndex], newQuestions[index]];
+    setAnswerSheetQuestions(newQuestions);
+  };
+
   // AI智能生题（基于文件夹）- 使用真实步骤进度（根据题目数量动态调整时间）
   const handleGenerateQuestions = async () => {
     if (!newExamData.title) {
@@ -494,7 +596,7 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
       return;
     }
     
-    if (countChoice + countTrueFalse + countFillInBlank === 0) {
+    if (countChoice + countMultipleChoice + countTrueFalse + countFillInBlank + countFillInBlankMulti === 0) {
       alert('请至少选择一种题型并设置数量');
       return;
     }
@@ -534,68 +636,104 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
     
     // 根据题型动态添加步骤 - 每个题型分为"准备"和"生成"两个阶段
     let currentProgress = 45;
-    const totalTypes = (countChoice > 0 ? 1 : 0) + (countTrueFalse > 0 ? 1 : 0) + (countFillInBlank > 0 ? 1 : 0);
+    const totalTypes = (countChoice > 0 ? 1 : 0) + (countMultipleChoice > 0 ? 1 : 0) + (countTrueFalse > 0 ? 1 : 0) + (countFillInBlank > 0 ? 1 : 0) + (countFillInBlankMulti > 0 ? 1 : 0);
     const progressPerType = 35 / (totalTypes * 2 + 1);
-    
+
     if (countChoice > 0) {
       const timeChoice = calculateGenerationTime(countChoice);
       currentProgress += progressPerType;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在准备单选题模板...`, 
-        minDuration: 500, 
-        maxDuration: 1000 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备单选题模板...`,
+        minDuration: 500,
+        maxDuration: 1000
       });
       currentProgress += progressPerType * 1.5;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在生成 ${countChoice} 道单选题（调用AI模型）...`, 
-        minDuration: timeChoice.minTime, 
-        maxDuration: timeChoice.maxTime 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countChoice} 道单选题（调用AI模型）...`,
+        minDuration: timeChoice.minTime,
+        maxDuration: timeChoice.maxTime
       });
     }
-    
+
+    if (countMultipleChoice > 0) {
+      const timeMultipleChoice = calculateGenerationTime(countMultipleChoice);
+      currentProgress += progressPerType;
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备多选题模板...`,
+        minDuration: 500,
+        maxDuration: 1000
+      });
+      currentProgress += progressPerType * 1.5;
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countMultipleChoice} 道多选题（调用AI模型）...`,
+        minDuration: timeMultipleChoice.minTime,
+        maxDuration: timeMultipleChoice.maxTime
+      });
+    }
+
     if (countTrueFalse > 0) {
       const timeTrueFalse = calculateGenerationTime(countTrueFalse);
       currentProgress += progressPerType;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在准备判断题模板...`, 
-        minDuration: 400, 
-        maxDuration: 800 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备判断题模板...`,
+        minDuration: 400,
+        maxDuration: 800
       });
       currentProgress += progressPerType * 1.5;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在生成 ${countTrueFalse} 道判断题（调用AI模型）...`, 
-        minDuration: timeTrueFalse.minTime, 
-        maxDuration: timeTrueFalse.maxTime 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countTrueFalse} 道判断题（调用AI模型）...`,
+        minDuration: timeTrueFalse.minTime,
+        maxDuration: timeTrueFalse.maxTime
       });
     }
-    
+
     if (countFillInBlank > 0) {
       const timeFillBlank = calculateGenerationTime(countFillInBlank);
       currentProgress += progressPerType;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在准备填空题模板...`, 
-        minDuration: 400, 
-        maxDuration: 800 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备填空题（单空）模板...`,
+        minDuration: 400,
+        maxDuration: 800
       });
       currentProgress += progressPerType * 1.5;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在生成 ${countFillInBlank} 道填空题（调用AI模型）...`, 
-        minDuration: timeFillBlank.minTime, 
-        maxDuration: timeFillBlank.maxTime 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countFillInBlank} 道填空题（单空）（调用AI模型）...`,
+        minDuration: timeFillBlank.minTime,
+        maxDuration: timeFillBlank.maxTime
       });
     }
-    
+
+    if (countFillInBlankMulti > 0) {
+      const timeFillBlankMulti = calculateGenerationTime(countFillInBlankMulti);
+      currentProgress += progressPerType;
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备填空题（多空）模板...`,
+        minDuration: 400,
+        maxDuration: 800
+      });
+      currentProgress += progressPerType * 1.5;
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countFillInBlankMulti} 道填空题（多空）（调用AI模型）...`,
+        minDuration: timeFillBlankMulti.minTime,
+        maxDuration: timeFillBlankMulti.maxTime
+      });
+    }
+
     // 最后阶段 - 根据总题目数量调整解析时间
-    const totalQuestions = countChoice + countTrueFalse + countFillInBlank;
+    const totalQuestions = countChoice + countMultipleChoice + countTrueFalse + countFillInBlank + countFillInBlankMulti;
     const parseTime = Math.max(600, totalQuestions * 100); // 每道题100ms解析时间
     const formatTime = Math.max(500, totalQuestions * 80);
-    
+
     generationSteps.push(
       { progress: 82, message: '正在解析AI返回结果...', minDuration: parseTime, maxDuration: parseTime * 1.5 },
       { progress: 87, message: '正在格式化题目数据...', minDuration: formatTime, maxDuration: formatTime * 1.5 },
@@ -603,12 +741,12 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
       { progress: 95, message: '正在优化题目展示...', minDuration: 300, maxDuration: 600 },
       { progress: 98, message: '正在完成最后处理...', minDuration: 400, maxDuration: 800 }
     );
-    
+
     let currentStep = 0;
     let isCancelled = false;
     let apiResponse: any = null;
     let apiCompleted = false;
-    
+
     // 执行进度更新
     const executeStep = async () => {
       if (isCancelled || currentStep >= generationSteps.length) {
@@ -618,14 +756,14 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
         }
         return;
       }
-      
+
       const step = generationSteps[currentStep];
       setGenerationProgress(step.progress);
       setGenerationStepMessage(step.message);
-      
+
       currentStep++;
       const duration = randomDuration(step.minDuration, step.maxDuration);
-      
+
       if (currentStep < generationSteps.length) {
         setTimeout(executeStep, duration);
       } else {
@@ -635,7 +773,7 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
         }
       }
     };
-    
+
     // 完成生成并更新数据
     const finalizeGeneration = () => {
       if (!apiResponse || !apiResponse.questions || !Array.isArray(apiResponse.questions)) {
@@ -645,7 +783,7 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
         setGenerationStepMessage('');
         return;
       }
-      
+
       // 格式化题目数据以匹配前端期望的结构
       const formattedQuestions: Question[] = apiResponse.questions.map((q: any, idx: number) => {
         const question: Question = {
@@ -656,27 +794,27 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
           correctAnswer: q.correctAnswer,
           analysis: q.explanation || q.analysis || ''
         };
-        
+
         // 添加选项（如果有）
         if (q.options && Array.isArray(q.options)) {
           question.options = q.options.map((opt: any) => opt.text || opt);
         } else if (q.choices && Array.isArray(q.choices)) {
           question.options = q.choices.map((c: any) => c.text || c);
         }
-        
+
         return question;
       });
-      
+
       setNewExamData(prev => ({
         ...prev,
         questions: formattedQuestions,
         totalQuestions: formattedQuestions.length
       }));
-      
+
       // 显示100%完成状态
       setGenerationProgress(100);
       setGenerationStepMessage('生成完成！');
-      
+
       // 延迟关闭进度条，让用户看到100%
       setTimeout(() => {
         setIsGeneratingQuestions(false);
@@ -685,18 +823,20 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
         alert('AI智能生题成功！');
       }, 800);
     };
-    
+
     // 开始执行步骤
     executeStep();
-    
+
     try {
       // 调用后端API生成题目（与进度动画并行执行）
       apiResponse = await examApi.generateExamQuestions({
         courseId,
         title: newExamData.title,
         countChoice,
+        countMultipleChoice,
         countTrueFalse,
-        countFillInBlank
+        countFillInBlank,
+        countFillInBlankMulti
       });
       
       apiCompleted = true;
@@ -792,8 +932,10 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
       // 调用真实API从题库抽取题目
       const result = await questionBankApi.extractQuestionsFromBank(newExamData.questionBankId, {
         countSingle: countExtractChoice,
+        countMultiple: countExtractMultipleChoice,
         countJudgment: countExtractTrueFalse,
-        countFill: countExtractFillInBlank
+        countFill: countExtractFillInBlank,
+        countFillMulti: countExtractFillInBlankMulti
       });
       
       clearInterval(progressInterval);
@@ -823,11 +965,17 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
         if (extractedCounts.single < countExtractChoice) {
           feedbackMessage += `单选题：题库中有${availableCounts.single}题，成功抽取${extractedCounts.single}题\n`;
         }
+        if (extractedCounts.multiple < countExtractMultipleChoice) {
+          feedbackMessage += `多选题：题库中有${availableCounts.multiple}题，成功抽取${extractedCounts.multiple}题\n`;
+        }
         if (extractedCounts.judgment < countExtractTrueFalse) {
           feedbackMessage += `判断题：题库中有${availableCounts.judgment}题，成功抽取${extractedCounts.judgment}题\n`;
         }
         if (extractedCounts.fill < countExtractFillInBlank) {
-          feedbackMessage += `填空题：题库中有${availableCounts.fill}题，成功抽取${extractedCounts.fill}题\n`;
+          feedbackMessage += `填空题（单空）：题库中有${availableCounts.fill}题，成功抽取${extractedCounts.fill}题\n`;
+        }
+        if (extractedCounts.fillMulti < countExtractFillInBlankMulti) {
+          feedbackMessage += `填空题（多空）：题库中有${availableCounts.fillMulti}题，成功抽取${extractedCounts.fillMulti}题\n`;
         }
         if (feedbackMessage) {
           alert(feedbackMessage.trim());
@@ -870,8 +1018,10 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
             ...newBank,
             questionCount: 0,
             singleChoiceCount: 0,
+            multipleChoiceCount: 0,
             trueFalseCount: 0,
-            fillInBlankCount: 0
+            fillInBlankCount: 0,
+            fillInBlankMultiCount: 0
           }]);
         }
         
@@ -900,6 +1050,7 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
   // 编辑草稿考试
   const handleEditExam = async (exam: Exam) => {
     // 将考试数据填充到表单中
+    const paperType = exam.examPaperType || 'online';
     setNewExamData({
       id: exam.id,
       title: exam.title,
@@ -911,9 +1062,17 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
       deadline: formatDateForInput(new Date(exam.deadline)),
       requireCourseCompletion: exam.requireCourseCompletion || false,
       status: 'draft',
-      questions: exam.questions || [],
-      totalQuestions: exam.totalQuestions || (exam.questions?.length || 0)
+      questions: paperType === 'online' ? (exam.questions || []) : [],
+      totalQuestions: exam.totalQuestions || (exam.questions?.length || 0),
+      examPaperType: paperType,
+      pdfUrl: exam.pdfUrl || null,
+      scoreReleaseMode: exam.scoreReleaseMode || 'immediate',
     });
+    setAnswerSheetQuestions(
+      paperType === 'manual_upload'
+        ? (exam.questions || []).map((q: Question) => ({ ...q, score: q.score || 10 }))
+        : []
+    );
 
     // 如果有课程ID，加载该课程的题库列表
     if (exam.courseId) {
@@ -1063,7 +1222,7 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
   };
 
   // 处理题库题目类型变化
-  const handleBankQuestionTypeChange = (type: 'single' | 'judgment' | 'fill') => {
+  const handleBankQuestionTypeChange = (type: 'single' | 'multiple' | 'judgment' | 'fill' | 'fill_multi') => {
     setSelectedQuestionType(type);
     if (selectedQuestionBank) {
       loadBankQuestions(selectedQuestionBank.id, type, true);
@@ -1108,68 +1267,104 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
     
     // 根据题型动态添加步骤 - 每个题型分为"准备"和"生成"两个阶段
     let currentProgress = 45;
-    const totalTypes = (countChoice > 0 ? 1 : 0) + (countTrueFalse > 0 ? 1 : 0) + (countFillInBlank > 0 ? 1 : 0);
+    const totalTypes = (countChoice > 0 ? 1 : 0) + (countMultipleChoice > 0 ? 1 : 0) + (countTrueFalse > 0 ? 1 : 0) + (countFillInBlank > 0 ? 1 : 0) + (countFillInBlankMulti > 0 ? 1 : 0);
     const progressPerType = 35 / (totalTypes * 2 + 1);
-    
+
     if (countChoice > 0) {
       const timeChoice = calculateGenerationTime(countChoice);
       currentProgress += progressPerType;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在准备单选题模板...`, 
-        minDuration: 500, 
-        maxDuration: 1000 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备单选题模板...`,
+        minDuration: 500,
+        maxDuration: 1000
       });
       currentProgress += progressPerType * 1.5;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在生成 ${countChoice} 道单选题（调用AI模型）...`, 
-        minDuration: timeChoice.minTime, 
-        maxDuration: timeChoice.maxTime 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countChoice} 道单选题（调用AI模型）...`,
+        minDuration: timeChoice.minTime,
+        maxDuration: timeChoice.maxTime
       });
     }
-    
+
+    if (countMultipleChoice > 0) {
+      const timeMultipleChoice = calculateGenerationTime(countMultipleChoice);
+      currentProgress += progressPerType;
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备多选题模板...`,
+        minDuration: 500,
+        maxDuration: 1000
+      });
+      currentProgress += progressPerType * 1.5;
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countMultipleChoice} 道多选题（调用AI模型）...`,
+        minDuration: timeMultipleChoice.minTime,
+        maxDuration: timeMultipleChoice.maxTime
+      });
+    }
+
     if (countTrueFalse > 0) {
       const timeTrueFalse = calculateGenerationTime(countTrueFalse);
       currentProgress += progressPerType;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在准备判断题模板...`, 
-        minDuration: 400, 
-        maxDuration: 800 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备判断题模板...`,
+        minDuration: 400,
+        maxDuration: 800
       });
       currentProgress += progressPerType * 1.5;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在生成 ${countTrueFalse} 道判断题（调用AI模型）...`, 
-        minDuration: timeTrueFalse.minTime, 
-        maxDuration: timeTrueFalse.maxTime 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countTrueFalse} 道判断题（调用AI模型）...`,
+        minDuration: timeTrueFalse.minTime,
+        maxDuration: timeTrueFalse.maxTime
       });
     }
-    
+
     if (countFillInBlank > 0) {
       const timeFillBlank = calculateGenerationTime(countFillInBlank);
       currentProgress += progressPerType;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在准备填空题模板...`, 
-        minDuration: 400, 
-        maxDuration: 800 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备填空题（单空）模板...`,
+        minDuration: 400,
+        maxDuration: 800
       });
       currentProgress += progressPerType * 1.5;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在生成 ${countFillInBlank} 道填空题（调用AI模型）...`, 
-        minDuration: timeFillBlank.minTime, 
-        maxDuration: timeFillBlank.maxTime 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countFillInBlank} 道填空题（单空）（调用AI模型）...`,
+        minDuration: timeFillBlank.minTime,
+        maxDuration: timeFillBlank.maxTime
       });
     }
-    
+
+    if (countFillInBlankMulti > 0) {
+      const timeFillBlankMulti = calculateGenerationTime(countFillInBlankMulti);
+      currentProgress += progressPerType;
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备填空题（多空）模板...`,
+        minDuration: 400,
+        maxDuration: 800
+      });
+      currentProgress += progressPerType * 1.5;
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countFillInBlankMulti} 道填空题（多空）（调用AI模型）...`,
+        minDuration: timeFillBlankMulti.minTime,
+        maxDuration: timeFillBlankMulti.maxTime
+      });
+    }
+
     // 最后阶段 - 根据总题目数量调整解析时间
-    const totalQuestions = countChoice + countTrueFalse + countFillInBlank;
+    const totalQuestions = countChoice + countMultipleChoice + countTrueFalse + countFillInBlank + countFillInBlankMulti;
     const parseTime = Math.max(600, totalQuestions * 100); // 每道题100ms解析时间
     const formatTime = Math.max(500, totalQuestions * 80);
-    
+
     generationSteps.push(
       { progress: 82, message: '正在解析AI返回结果...', minDuration: parseTime, maxDuration: parseTime * 1.5 },
       { progress: 87, message: '正在格式化题目数据...', minDuration: formatTime, maxDuration: formatTime * 1.5 },
@@ -1177,12 +1372,12 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
       { progress: 95, message: '正在优化题目展示...', minDuration: 300, maxDuration: 600 },
       { progress: 98, message: '正在完成最后处理...', minDuration: 400, maxDuration: 800 }
     );
-    
+
     let currentStep = 0;
     let isCancelled = false;
     let apiResponse: any = null;
     let apiCompleted = false;
-    
+
     // 执行进度更新
     const executeStep = async () => {
       if (isCancelled || currentStep >= generationSteps.length) {
@@ -1191,14 +1386,14 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
         }
         return;
       }
-      
+
       const step = generationSteps[currentStep];
       setGenerationProgress(step.progress);
       setGenerationStepMessage(step.message);
-      
+
       currentStep++;
       const duration = randomDuration(step.minDuration, step.maxDuration);
-      
+
       if (currentStep < generationSteps.length) {
         setTimeout(executeStep, duration);
       } else {
@@ -1207,7 +1402,7 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
         }
       }
     };
-    
+
     // 完成生成并更新数据
     const finalizeGeneration = () => {
       if (!apiResponse || !apiResponse.questions || !Array.isArray(apiResponse.questions)) {
@@ -1217,19 +1412,23 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
         setGenerationStepMessage('');
         return;
       }
-      
+
       // 处理生成的题目
       const formattedQuestions = apiResponse.questions.map((q: any, idx: number) => {
         let normalizedType = q.type || 'single_choice';
         // 统一题型格式
         if (normalizedType === 'single' || normalizedType === 'single_choice') {
           normalizedType = 'single_choice';
+        } else if (normalizedType === 'multiple' || normalizedType === 'multiple_choice') {
+          normalizedType = 'multiple_choice';
         } else if (normalizedType === 'judgment' || normalizedType === 'true_false') {
           normalizedType = 'true_false';
-        } else if (normalizedType === 'fill' || normalizedType === 'fill_in_blank') {
-          normalizedType = 'fill_in_blank';
+        } else if (normalizedType === 'fill' || normalizedType === 'fill_in_the_blank_single') {
+          normalizedType = 'fill_in_the_blank_single';
+        } else if (normalizedType === 'fill_multi' || normalizedType === 'fill_in_the_blank_multi') {
+          normalizedType = 'fill_in_the_blank_multi';
         }
-        
+
         return {
           id: Date.now() + idx.toString(),
           text: q.text,
@@ -1239,13 +1438,13 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
           analysis: q.analysis || ''
         };
       });
-      
+
       setGeneratedBankQuestions(formattedQuestions);
-      
+
       // 显示100%完成状态
       setGenerationProgress(100);
       setGenerationStepMessage('生成完成！');
-      
+
       // 延迟关闭进度条
       setTimeout(() => {
         setIsGeneratingBankQuestions(false);
@@ -1253,16 +1452,18 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
         setGenerationStepMessage('');
       }, 800);
     };
-    
+
     // 开始执行步骤
     executeStep();
-    
+
     try {
       // 调用AI生题API（与进度动画并行执行）
       apiResponse = await questionBankApi.generateQuestionsForBank(selectedQuestionBank.id, {
         countChoice,
+        countMultipleChoice,
         countTrueFalse,
-        countFillInBlank
+        countFillInBlank,
+        countFillInBlankMulti
       });
       
       apiCompleted = true;
@@ -1348,8 +1549,10 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
     // 1. 定义标准（确保统计和渲染完全同步）
     const typeRules = {
       single: ['single', 'single_choice'],
+      multiple: ['multiple', 'multiple_choice'],
       judgment: ['judgment', 'true_false'],
-      fill: ['fill', 'fill_in_blank', 'fill_in_the_blank']
+      fill: ['fill', 'fill_in_the_blank_single'],
+      fill_multi: ['fill_multi', 'fill_in_the_blank_multi']
     };
 
     try {
@@ -1361,9 +1564,11 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
       
       // 3. 统计新数量
       const singleCount = generatedBankQuestions.filter(q => typeRules.single.includes(q.type)).length;
+      const multipleCount = generatedBankQuestions.filter(q => typeRules.multiple.includes(q.type)).length;
       const judgmentCount = generatedBankQuestions.filter(q => typeRules.judgment.includes(q.type)).length;
       const fillCount = generatedBankQuestions.filter(q => typeRules.fill.includes(q.type)).length;
-      
+      const fillMultiCount = generatedBankQuestions.filter(q => typeRules.fill_multi.includes(q.type)).length;
+
       // 4. 更新内存中的题库详情（Source of Truth）
       setSelectedQuestionBank(prev => {
         if (!prev) return null;
@@ -1372,8 +1577,10 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
           questionStats: {
             ...prev.questionStats,
             single: (prev.questionStats?.single || 0) + singleCount,
+            multiple: (prev.questionStats?.multiple || 0) + multipleCount,
             judgment: (prev.questionStats?.judgment || 0) + judgmentCount,
             fill: (prev.questionStats?.fill || 0) + fillCount,
+            fill_multi: (prev.questionStats?.fill_multi || 0) + fillMultiCount,
             total: (prev.questionStats?.total || 0) + generatedBankQuestions.length
           }
         };
@@ -1467,8 +1674,10 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
       await questionBankApi.addQuestionToBank(selectedQuestionBank.id, [newBankQuestion]);
       
       // 乐观更新：立即更新当前选中的题库
-      const typeKey = newBankQuestion.type === 'single_choice' ? 'single' : 
-                     newBankQuestion.type === 'true_false' ? 'judgment' : 'fill';
+      const typeKey = newBankQuestion.type === 'single_choice' ? 'single' :
+                     newBankQuestion.type === 'multiple_choice' ? 'multiple' :
+                     newBankQuestion.type === 'true_false' ? 'judgment' :
+                     newBankQuestion.type === 'fill_in_the_blank_multi' ? 'fill_multi' : 'fill';
       
       setSelectedQuestionBank(prev => {
         if (!prev) return null;
@@ -1486,8 +1695,10 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
       if (selectedQuestionType) {
         const typeMap: Record<string, string> = {
           'single': 'single_choice',
+          'multiple': 'multiple_choice',
           'judgment': 'true_false',
-          'fill': 'fill_in_blank'
+          'fill': 'fill_in_the_blank_single',
+          'fill_multi': 'fill_in_the_blank_multi'
         };
         if (typeMap[selectedQuestionType] === newBankQuestion.type) {
           // 创建新题目对象，包含临时ID（深拷贝避免引用问题）
@@ -1552,21 +1763,29 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
       
       // 乐观更新：立即更新当前选中的题库数量
       if (questionToRemove) {
-        const typeKey = questionToRemove.type === 'single_choice' ? 'single' : 
-                       questionToRemove.type === 'true_false' ? 'judgment' : 'fill';
-        
+        const typeKey = questionToRemove.type === 'single_choice' ? 'single' :
+                       questionToRemove.type === 'multiple_choice' ? 'multiple' :
+                       questionToRemove.type === 'true_false' ? 'judgment' :
+                       questionToRemove.type === 'fill_in_the_blank_multi' ? 'fill_multi' : 'fill';
+
         const updatedBank = {
           ...selectedQuestionBank,
           questionCount: Math.max((selectedQuestionBank.questionCount || 0) - 1, 0),
-          singleChoiceCount: questionToRemove.type === 'single_choice' 
+          singleChoiceCount: questionToRemove.type === 'single_choice'
             ? Math.max((selectedQuestionBank.singleChoiceCount || 0) - 1, 0)
             : (selectedQuestionBank.singleChoiceCount || 0),
+          multipleChoiceCount: questionToRemove.type === 'multiple_choice'
+            ? Math.max((selectedQuestionBank.multipleChoiceCount || 0) - 1, 0)
+            : (selectedQuestionBank.multipleChoiceCount || 0),
           trueFalseCount: questionToRemove.type === 'true_false'
             ? Math.max((selectedQuestionBank.trueFalseCount || 0) - 1, 0)
             : (selectedQuestionBank.trueFalseCount || 0),
-          fillInBlankCount: questionToRemove.type === 'fill_in_blank'
+          fillInBlankCount: questionToRemove.type === 'fill_in_the_blank_single'
             ? Math.max((selectedQuestionBank.fillInBlankCount || 0) - 1, 0)
             : (selectedQuestionBank.fillInBlankCount || 0),
+          fillInBlankMultiCount: questionToRemove.type === 'fill_in_the_blank_multi'
+            ? Math.max((selectedQuestionBank.fillInBlankMultiCount || 0) - 1, 0)
+            : (selectedQuestionBank.fillInBlankMultiCount || 0),
           // 同时更新 questionStats，这是侧边栏显示的数量来源
           questionStats: {
             ...selectedQuestionBank.questionStats,
@@ -1836,12 +2055,20 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                             <span className="font-medium ml-1" style={{ color: '#2d1810' }}>{bank.questionStats?.single || 0}</span>
                           </div>
                           <div className="rounded-md p-2 text-sm" style={{ background: 'rgba(196, 30, 58, 0.05)' }}>
+                            <span style={{ color: '#d4a5a5' }}>多选题:</span>
+                            <span className="font-medium ml-1" style={{ color: '#2d1810' }}>{bank.questionStats?.multiple || 0}</span>
+                          </div>
+                          <div className="rounded-md p-2 text-sm" style={{ background: 'rgba(196, 30, 58, 0.05)' }}>
                             <span style={{ color: '#d4a5a5' }}>判断题:</span>
                             <span className="font-medium ml-1" style={{ color: '#2d1810' }}>{bank.questionStats?.judgment || 0}</span>
                           </div>
                           <div className="rounded-md p-2 text-sm" style={{ background: 'rgba(196, 30, 58, 0.05)' }}>
-                            <span style={{ color: '#d4a5a5' }}>填空题:</span>
+                            <span style={{ color: '#d4a5a5' }}>填空（单空）:</span>
                             <span className="font-medium ml-1" style={{ color: '#2d1810' }}>{bank.questionStats?.fill || 0}</span>
+                          </div>
+                          <div className="rounded-md p-2 text-sm" style={{ background: 'rgba(196, 30, 58, 0.05)' }}>
+                            <span style={{ color: '#d4a5a5' }}>填空（多空）:</span>
+                            <span className="font-medium ml-1" style={{ color: '#2d1810' }}>{bank.questionStats?.fill_multi || 0}</span>
                           </div>
                         </div>
                         <div className="text-right text-xs mt-2" style={{ color: '#d4a5a5' }}>
@@ -2046,17 +2273,75 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                           需要完成课程才能参加考试
                         </label>
                       </div>
+
+                      {/* 成绩发布方式 */}
+                      <div>
+                        <label className="block text-sm font-medium mb-2" style={{ color: '#2d1810' }}>成绩发布方式</label>
+                        <div className="flex gap-4">
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="radio"
+                              name="scoreReleaseMode"
+                              value="immediate"
+                              checked={newExamData.scoreReleaseMode === 'immediate'}
+                              onChange={(e) => setNewExamData({...newExamData, scoreReleaseMode: e.target.value as 'immediate' | 'manual_review'})}
+                              className="h-4 w-4"
+                              style={{ accentColor: '#c41e3a' }}
+                            />
+                            <span className="text-sm" style={{ color: '#2d1810' }}>即时发布</span>
+                            <span className="text-xs" style={{ color: '#d4a5a5' }}>学员交卷后立即显示成绩</span>
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="radio"
+                              name="scoreReleaseMode"
+                              value="manual_review"
+                              checked={newExamData.scoreReleaseMode === 'manual_review'}
+                              onChange={(e) => setNewExamData({...newExamData, scoreReleaseMode: e.target.value as 'immediate' | 'manual_review'})}
+                              className="h-4 w-4"
+                              style={{ accentColor: '#c41e3a' }}
+                            />
+                            <span className="text-sm" style={{ color: '#2d1810' }}>人工审核</span>
+                            <span className="text-xs" style={{ color: '#d4a5a5' }}>管理员审核后发布成绩</span>
+                          </label>
+                        </div>
+                      </div>
                     </div>
                   )}
                   
                   {examCreationStep === 'questions' && (
                     <div className="space-y-6">
+                      {/* 考卷类型切换 */}
                       <div className="p-4 rounded-md" style={{ background: 'rgba(196, 30, 58, 0.05)', border: '1px solid rgba(196, 30, 58, 0.1)' }}>
-                        <h4 className="font-medium mb-2" style={{ color: '#c41e3a' }}>题目配置</h4>
-                        <p className="text-sm" style={{ color: '#5a3a3a' }}>
-                          您可以选择AI智能生题或从关联的题库中抽题来配置考试题目
-                        </p>
+                        <h4 className="font-medium mb-3" style={{ color: '#c41e3a' }}>考卷类型</h4>
+                        <div className="flex gap-4">
+                          <button
+                            onClick={() => setNewExamData({ ...newExamData, examPaperType: 'online' })}
+                            className={`flex-1 px-4 py-3 rounded-lg border-2 text-sm font-medium transition-all ${
+                              newExamData.examPaperType === 'online'
+                                ? 'border-crimson text-crimson'
+                                : 'border-gray-200 text-gray-500 hover:border-gray-300'
+                            }`}
+                            style={newExamData.examPaperType === 'online' ? { borderColor: '#c41e3a', color: '#c41e3a' } : {}}
+                          >
+                            <i className="fas fa-laptop mr-2"></i>在线出题
+                          </button>
+                          <button
+                            onClick={() => setNewExamData({ ...newExamData, examPaperType: 'manual_upload' })}
+                            className={`flex-1 px-4 py-3 rounded-lg border-2 text-sm font-medium transition-all ${
+                              newExamData.examPaperType === 'manual_upload'
+                                ? 'border-crimson text-crimson'
+                                : 'border-gray-200 text-gray-500 hover:border-gray-300'
+                            }`}
+                            style={newExamData.examPaperType === 'manual_upload' ? { borderColor: '#c41e3a', color: '#c41e3a' } : {}}
+                          >
+                            <i className="fas fa-file-upload mr-2"></i>手动上传
+                          </button>
+                        </div>
                       </div>
+
+                      {newExamData.examPaperType === 'online' && (
+                        <div className="space-y-6">
 
                       {/* AI 智能出题 */}
                       <div className="bg-white rounded-2xl shadow-sm p-6 mb-6" style={{ border: '1px solid rgba(196, 30, 58, 0.1)' }}>
@@ -2097,18 +2382,26 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                            {/* 基于课程文件夹出题 */}
                            {activeGenerationTab === 'folder' && (
                              <div>
-                               <div className="grid grid-cols-3 gap-6">
+                               <div className="grid grid-cols-5 gap-4">
                                  <div>
-                                   <label className="block text-xs font-bold mb-1" style={{ color: '#d4a5a5' }}>单选题数量</label>
+                                   <label className="block text-xs font-bold mb-1" style={{ color: '#d4a5a5' }}>单选题</label>
                                    <input type="number" min="0" value={countChoice} onChange={e => setCountChoice(Number(e.target.value))} className="w-full border rounded p-2 text-sm outline-none transition-colors" style={{ borderColor: 'rgba(196, 30, 58, 0.2)' }} onFocus={(e) => e.target.style.borderColor = '#c41e3a'} onBlur={(e) => e.target.style.borderColor = 'rgba(196, 30, 58, 0.2)'} disabled={isGeneratingQuestions} />
                                  </div>
                                  <div>
-                                   <label className="block text-xs font-bold mb-1" style={{ color: '#d4a5a5' }}>判断题数量</label>
+                                   <label className="block text-xs font-bold mb-1" style={{ color: '#d4a5a5' }}>多选题</label>
+                                   <input type="number" min="0" value={countMultipleChoice} onChange={e => setCountMultipleChoice(Number(e.target.value))} className="w-full border rounded p-2 text-sm outline-none transition-colors" style={{ borderColor: 'rgba(196, 30, 58, 0.2)' }} onFocus={(e) => e.target.style.borderColor = '#c41e3a'} onBlur={(e) => e.target.style.borderColor = 'rgba(196, 30, 58, 0.2)'} disabled={isGeneratingQuestions} />
+                                 </div>
+                                 <div>
+                                   <label className="block text-xs font-bold mb-1" style={{ color: '#d4a5a5' }}>判断题</label>
                                    <input type="number" min="0" value={countTrueFalse} onChange={e => setCountTrueFalse(Number(e.target.value))} className="w-full border rounded p-2 text-sm outline-none transition-colors" style={{ borderColor: 'rgba(196, 30, 58, 0.2)' }} onFocus={(e) => e.target.style.borderColor = '#c41e3a'} onBlur={(e) => e.target.style.borderColor = 'rgba(196, 30, 58, 0.2)'} disabled={isGeneratingQuestions} />
                                  </div>
                                  <div>
-                                   <label className="block text-xs font-bold mb-1" style={{ color: '#d4a5a5' }}>填空题数量</label>
+                                   <label className="block text-xs font-bold mb-1" style={{ color: '#d4a5a5' }}>填空（单空）</label>
                                    <input type="number" min="0" value={countFillInBlank} onChange={e => setCountFillInBlank(Number(e.target.value))} className="w-full border rounded p-2 text-sm outline-none transition-colors" style={{ borderColor: 'rgba(196, 30, 58, 0.2)' }} onFocus={(e) => e.target.style.borderColor = '#c41e3a'} onBlur={(e) => e.target.style.borderColor = 'rgba(196, 30, 58, 0.2)'} disabled={isGeneratingQuestions} />
+                                 </div>
+                                 <div>
+                                   <label className="block text-xs font-bold mb-1" style={{ color: '#d4a5a5' }}>填空（多空）</label>
+                                   <input type="number" min="0" value={countFillInBlankMulti} onChange={e => setCountFillInBlankMulti(Number(e.target.value))} className="w-full border rounded p-2 text-sm outline-none transition-colors" style={{ borderColor: 'rgba(196, 30, 58, 0.2)' }} onFocus={(e) => e.target.style.borderColor = '#c41e3a'} onBlur={(e) => e.target.style.borderColor = 'rgba(196, 30, 58, 0.2)'} disabled={isGeneratingQuestions} />
                                  </div>
                                </div>
 
@@ -2291,16 +2584,115 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                        />
                                      </div>
                                      <div>
-                                       <label className="block text-xs font-bold mb-1" style={{ color: '#d4a5a5' }}>填空题数量</label>
+                                       <label className="block text-xs font-bold mb-1" style={{ color: '#d4a5a5' }}>多选题</label>
                                        <input
                                          type="number"
                                          min="0"
                                          max="50"
-                                         value={questionConfig.questionTypes.find(t => t.type === 'fill_in_the_blank')?.count || 0}
+                                         value={questionConfig.questionTypes.find(t => t.type === 'multiple_choice')?.count || 0}
                                          onChange={(e) => {
                                            const newCount = Number(e.target.value);
                                            const newQuestionTypes = [...questionConfig.questionTypes];
-                                           const index = newQuestionTypes.findIndex(t => t.type === 'fill_in_the_blank');
+                                           const index = newQuestionTypes.findIndex(t => t.type === 'multiple_choice');
+                                           if (index !== -1) {
+                                             newQuestionTypes[index].count = newCount;
+
+                                             const total = newQuestionTypes.reduce((sum, type) => sum + type.count, 0);
+                                             const updatedTypes = newQuestionTypes.map(type => ({
+                                               ...type,
+                                               percentage: total > 0 ? Math.round((type.count / total) * 100) : 0
+                                             }));
+
+                                             setQuestionConfig(prev => ({
+                                               ...prev,
+                                               totalQuestions: total,
+                                               questionTypes: updatedTypes
+                                             }));
+                                           }
+                                         }}
+                                         className="w-full border rounded p-2 text-sm outline-none transition-colors"
+                                         style={{ borderColor: 'rgba(196, 30, 58, 0.2)' }}
+                                         onFocus={(e) => e.target.style.borderColor = '#c41e3a'}
+                                         onBlur={(e) => e.target.style.borderColor = 'rgba(196, 30, 58, 0.2)'}
+                                       />
+                                     </div>
+                                     <div>
+                                       <label className="block text-xs font-bold mb-1" style={{ color: '#d4a5a5' }}>判断题</label>
+                                       <input
+                                         type="number"
+                                         min="0"
+                                         max="50"
+                                         value={questionConfig.questionTypes.find(t => t.type === 'true_false')?.count || 0}
+                                         onChange={(e) => {
+                                           const newCount = Number(e.target.value);
+                                           const newQuestionTypes = [...questionConfig.questionTypes];
+                                           const index = newQuestionTypes.findIndex(t => t.type === 'true_false');
+                                           if (index !== -1) {
+                                             newQuestionTypes[index].count = newCount;
+
+                                             const total = newQuestionTypes.reduce((sum, type) => sum + type.count, 0);
+                                             const updatedTypes = newQuestionTypes.map(type => ({
+                                               ...type,
+                                               percentage: total > 0 ? Math.round((type.count / total) * 100) : 0
+                                             }));
+
+                                             setQuestionConfig(prev => ({
+                                               ...prev,
+                                               totalQuestions: total,
+                                               questionTypes: updatedTypes
+                                             }));
+                                           }
+                                         }}
+                                         className="w-full border rounded p-2 text-sm outline-none transition-colors"
+                                         style={{ borderColor: 'rgba(196, 30, 58, 0.2)' }}
+                                         onFocus={(e) => e.target.style.borderColor = '#c41e3a'}
+                                         onBlur={(e) => e.target.style.borderColor = 'rgba(196, 30, 58, 0.2)'}
+                                       />
+                                     </div>
+                                     <div>
+                                       <label className="block text-xs font-bold mb-1" style={{ color: '#d4a5a5' }}>填空（单空）</label>
+                                       <input
+                                         type="number"
+                                         min="0"
+                                         max="50"
+                                         value={questionConfig.questionTypes.find(t => t.type === 'fill_in_the_blank_single')?.count || 0}
+                                         onChange={(e) => {
+                                           const newCount = Number(e.target.value);
+                                           const newQuestionTypes = [...questionConfig.questionTypes];
+                                           const index = newQuestionTypes.findIndex(t => t.type === 'fill_in_the_blank_single');
+                                           if (index !== -1) {
+                                             newQuestionTypes[index].count = newCount;
+
+                                             const total = newQuestionTypes.reduce((sum, type) => sum + type.count, 0);
+                                             const updatedTypes = newQuestionTypes.map(type => ({
+                                               ...type,
+                                               percentage: total > 0 ? Math.round((type.count / total) * 100) : 0
+                                             }));
+
+                                             setQuestionConfig(prev => ({
+                                               ...prev,
+                                               totalQuestions: total,
+                                               questionTypes: updatedTypes
+                                             }));
+                                           }
+                                         }}
+                                         className="w-full border rounded p-2 text-sm outline-none transition-colors"
+                                         style={{ borderColor: 'rgba(196, 30, 58, 0.2)' }}
+                                         onFocus={(e) => e.target.style.borderColor = '#c41e3a'}
+                                         onBlur={(e) => e.target.style.borderColor = 'rgba(196, 30, 58, 0.2)'}
+                                       />
+                                     </div>
+                                     <div>
+                                       <label className="block text-xs font-bold mb-1" style={{ color: '#d4a5a5' }}>填空（多空）</label>
+                                       <input
+                                         type="number"
+                                         min="0"
+                                         max="50"
+                                         value={questionConfig.questionTypes.find(t => t.type === 'fill_in_the_blank_multi')?.count || 0}
+                                         onChange={(e) => {
+                                           const newCount = Number(e.target.value);
+                                           const newQuestionTypes = [...questionConfig.questionTypes];
+                                           const index = newQuestionTypes.findIndex(t => t.type === 'fill_in_the_blank_multi');
                                            if (index !== -1) {
                                              newQuestionTypes[index].count = newCount;
 
@@ -2380,38 +2772,60 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                            </div>
                            
                            {/* 抽题数量配置 */}
-                           <div className="grid grid-cols-3 gap-4 mb-4">
+                           <div className="grid grid-cols-5 gap-4 mb-4">
                              <div>
-                               <label className="block text-xs font-bold text-gray-500 mb-1">单选题数量</label>
-                               <input 
-                                 type="number" 
-                                 min="0" 
-                                 value={countExtractChoice} 
-                                 onChange={e => setCountExtractChoice(Number(e.target.value))} 
-                                 className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-blue-400" 
-                                 disabled={isExtractingQuestions} 
+                               <label className="block text-xs font-bold text-gray-500 mb-1">单选题</label>
+                               <input
+                                 type="number"
+                                 min="0"
+                                 value={countExtractChoice}
+                                 onChange={e => setCountExtractChoice(Number(e.target.value))}
+                                 className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-blue-400"
+                                 disabled={isExtractingQuestions}
                                />
                              </div>
                              <div>
-                               <label className="block text-xs font-bold text-gray-500 mb-1">判断题数量</label>
-                               <input 
-                                 type="number" 
-                                 min="0" 
-                                 value={countExtractTrueFalse} 
-                                 onChange={e => setCountExtractTrueFalse(Number(e.target.value))} 
-                                 className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-blue-400" 
-                                 disabled={isExtractingQuestions} 
+                               <label className="block text-xs font-bold text-gray-500 mb-1">多选题</label>
+                               <input
+                                 type="number"
+                                 min="0"
+                                 value={countExtractMultipleChoice}
+                                 onChange={e => setCountExtractMultipleChoice(Number(e.target.value))}
+                                 className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-blue-400"
+                                 disabled={isExtractingQuestions}
                                />
                              </div>
                              <div>
-                               <label className="block text-xs font-bold text-gray-500 mb-1">填空题数量</label>
-                               <input 
-                                 type="number" 
-                                 min="0" 
-                                 value={countExtractFillInBlank} 
-                                 onChange={e => setCountExtractFillInBlank(Number(e.target.value))} 
-                                 className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-blue-400" 
-                                 disabled={isExtractingQuestions} 
+                               <label className="block text-xs font-bold text-gray-500 mb-1">判断题</label>
+                               <input
+                                 type="number"
+                                 min="0"
+                                 value={countExtractTrueFalse}
+                                 onChange={e => setCountExtractTrueFalse(Number(e.target.value))}
+                                 className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-blue-400"
+                                 disabled={isExtractingQuestions}
+                               />
+                             </div>
+                             <div>
+                               <label className="block text-xs font-bold text-gray-500 mb-1">填空（单空）</label>
+                               <input
+                                 type="number"
+                                 min="0"
+                                 value={countExtractFillInBlank}
+                                 onChange={e => setCountExtractFillInBlank(Number(e.target.value))}
+                                 className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-blue-400"
+                                 disabled={isExtractingQuestions}
+                               />
+                             </div>
+                             <div>
+                               <label className="block text-xs font-bold text-gray-500 mb-1">填空（多空）</label>
+                               <input
+                                 type="number"
+                                 min="0"
+                                 value={countExtractFillInBlankMulti}
+                                 onChange={e => setCountExtractFillInBlankMulti(Number(e.target.value))}
+                                 className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-blue-400"
+                                 disabled={isExtractingQuestions}
                                />
                              </div>
                            </div>
@@ -2485,23 +2899,25 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                               <div className="flex-1 space-y-4">
                                                   {/* 题目类型选择 */}
                                                   <div className="flex items-center gap-2 mb-2">
-                                                      <select 
+                                                      <select
                                                           value={question.type}
                                                           onChange={(e) => updateQuestion(question.id, 'type', e.target.value)}
                                                           className="text-xs bg-white border border-gray-300 rounded px-2 py-1 text-gray-600 outline-none"
                                                       >
                                                           <option value="single_choice">单选题</option>
+                                                          <option value="multiple_choice">多选题</option>
                                                           <option value="true_false">判断题</option>
-                                                          <option value="fill_in_the_blank">填空题</option>
+                                                          <option value="fill_in_the_blank_single">填空题（单空）</option>
+                                                          <option value="fill_in_the_blank_multi">填空题（多空）</option>
                                                       </select>
                                                       <span className="text-xs text-red-400 ml-2">* 请务必设置正确答案</span>
                                                   </div>
 
                                                   {/* 题目内容 */}
-                                                  <input 
-                                                      value={question.text} 
+                                                  <input
+                                                      value={question.text}
                                                       onChange={(e) => updateQuestion(question.id, 'text', e.target.value)}
-                                                      placeholder={question.type === 'fill_in_the_blank' ? "请输入题目，使用四个下划线 ____ 代表填空位置" : "请输入题目内容..."}
+                                                      placeholder={question.type === 'fill_in_the_blank_single' || question.type === 'fill_in_the_blank_multi' ? "请输入题目，使用四个下划线 ____ 代表填空位置" : "请输入题目内容..."}
                                                       className="w-full border border-gray-300 rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
                                                   />
 
@@ -2509,14 +2925,14 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                                   {question.type === 'single_choice' && (question.options || []).map((option: string, optIndex: number) => (
                                                       <div key={optIndex} className="flex items-center gap-3">
                                                           <div className="flex items-center gap-2">
-                                                              <input 
+                                                              <input
                                                                   type="radio"
                                                                   name={`question-${question.id}-answer`}
                                                                   checked={question.correctAnswer === option}
                                                                   onChange={() => updateQuestion(question.id, 'correctAnswer', option)}
                                                                   className="text-purple-500 focus:ring-purple-500"
                                                               />
-                                                              <input 
+                                                              <input
                                                                   value={option}
                                                                   onChange={(e) => {
                                                                     const newOptions = [...(question.options || [])];
@@ -2530,11 +2946,47 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                                       </div>
                                                   ))}
 
+                                                  {/* 选项（多选题） */}
+                                                  {question.type === 'multiple_choice' && (
+                                                    <div className="space-y-2">
+                                                      {(question.options || []).map((option: string, optIndex: number) => (
+                                                        <div key={optIndex} className="flex items-center gap-3">
+                                                          <input
+                                                            type="checkbox"
+                                                            checked={(question.correctAnswer || '').split(',').includes(option)}
+                                                            onChange={(e) => {
+                                                              const currentAnswers = (question.correctAnswer || '').split(',').filter(Boolean);
+                                                              let newAnswers;
+                                                              if (e.target.checked) {
+                                                                newAnswers = [...currentAnswers, option];
+                                                              } else {
+                                                                newAnswers = currentAnswers.filter(a => a !== option);
+                                                              }
+                                                              updateQuestion(question.id, 'correctAnswer', newAnswers.join(','));
+                                                            }}
+                                                            className="text-purple-500 focus:ring-purple-500"
+                                                          />
+                                                          <input
+                                                            value={option}
+                                                            onChange={(e) => {
+                                                              const newOptions = [...(question.options || [])];
+                                                              newOptions[optIndex] = e.target.value;
+                                                              updateQuestion(question.id, 'options', newOptions);
+                                                            }}
+                                                            className="flex-1 border border-gray-200 rounded-lg p-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+                                                            placeholder={`选项 ${String.fromCharCode(65 + optIndex)}`}
+                                                          />
+                                                        </div>
+                                                      ))}
+                                                      <p className="text-xs text-gray-400">勾选多个选项作为正确答案</p>
+                                                    </div>
+                                                  )}
+
                                                   {/* 判断题选项 */}
                                                   {question.type === 'true_false' && (
                                                       <div className="flex items-center gap-4">
                                                           <div className="flex items-center gap-2">
-                                                              <input 
+                                                              <input
                                                                   type="radio"
                                                                   name={`question-${question.id}-answer`}
                                                                   checked={question.correctAnswer === '正确'}
@@ -2544,7 +2996,7 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                                               <span className="text-sm">正确</span>
                                                           </div>
                                                           <div className="flex items-center gap-2">
-                                                              <input 
+                                                              <input
                                                                   type="radio"
                                                                   name={`question-${question.id}-answer`}
                                                                   checked={question.correctAnswer === '错误'}
@@ -2557,13 +3009,13 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                                   )}
 
                                                   {/* 填空题答案 */}
-                                                  {question.type === 'fill_in_the_blank' && (
+                                                  {(question.type === 'fill_in_the_blank_single' || question.type === 'fill_in_the_blank_multi') && (
                                                       <div>
                                                           <label className="block text-sm font-medium text-gray-700 mb-2">正确答案</label>
-                                                          <input 
+                                                          <input
                                                               value={question.correctAnswer}
                                                               onChange={(e) => updateQuestion(question.id, 'correctAnswer', e.target.value)}
-                                                              placeholder="请输入正确答案"
+                                                              placeholder={question.type === 'fill_in_the_blank_multi' ? "多个答案用逗号分隔" : "请输入正确答案"}
                                                               className="w-full border border-gray-300 rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
                                                           />
                                                       </div>
@@ -2588,7 +3040,207 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                       </div>
                     </div>
                   )}
-                  
+
+                  {newExamData.examPaperType === 'manual_upload' && (
+                    <div className="space-y-6">
+                      {/* PDF Upload */}
+                      <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6">
+                        <h5 className="text-md font-bold mb-4 flex items-center gap-2" style={{ color: '#2d1810' }}>
+                          <i className="fas fa-file-pdf" style={{ color: '#ef4444' }}></i>上传考卷 PDF
+                        </h5>
+
+                        {!newExamData.pdfUrl ? (
+                          <div
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={handlePdfDrop}
+                            className="border-2 border-dashed rounded-xl p-8 text-center transition-all cursor-pointer"
+                            style={{ borderColor: 'rgba(196, 30, 58, 0.2)' }}
+                            onMouseEnter={(e) => e.currentTarget.style.borderColor = '#c41e3a'}
+                            onMouseLeave={(e) => e.currentTarget.style.borderColor = 'rgba(196, 30, 58, 0.2)'}
+                          >
+                            <input
+                              type="file"
+                              accept=".pdf"
+                              onChange={(e) => e.target.files?.[0] && handlePdfUpload(e.target.files[0])}
+                              className="hidden"
+                              id="pdf-upload-drawer"
+                            />
+                            <label htmlFor="pdf-upload-drawer" className="cursor-pointer block">
+                              <i className="fas fa-cloud-upload-alt text-4xl mb-3" style={{ color: '#d4a5a5' }}></i>
+                              <p className="text-sm mb-1" style={{ color: '#5a3a3a' }}>点击或拖拽上传 PDF 考卷</p>
+                              <p className="text-xs" style={{ color: '#d4a5a5' }}>支持 PDF 格式，最大 50MB</p>
+                            </label>
+                            {uploadingPdf && (
+                              <div className="mt-3 text-sm" style={{ color: '#c41e3a' }}>
+                                <i className="fas fa-circle-notch fa-spin mr-1"></i>上传中...
+                              </div>
+                            )}
+                            {pdfUploadError && (
+                              <div className="mt-3 text-sm text-red-500">{pdfUploadError}</div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-3 p-4 rounded-lg border" style={{ background: 'rgba(34, 197, 94, 0.05)', borderColor: 'rgba(34, 197, 94, 0.2)' }}>
+                            <i className="fas fa-file-pdf text-red-500 text-2xl"></i>
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm font-medium" style={{ color: '#2d1810' }}>已上传考卷</p>
+                              <a href={newExamData.pdfUrl || undefined} target="_blank" rel="noopener noreferrer" className="text-xs hover:underline" style={{ color: '#c41e3a' }}>预览 PDF</a>
+                            </div>
+                            <button
+                              onClick={() => setNewExamData(prev => ({ ...prev, pdfUrl: null }))}
+                              className="text-gray-400 hover:text-red-500 transition-colors"
+                            >
+                              <i className="fas fa-times"></i>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Answer Sheet Configuration */}
+                      <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6">
+                        <div className="flex justify-between items-center mb-4">
+                          <div>
+                            <h5 className="text-md font-bold" style={{ color: '#2d1810' }}>答题卡配置</h5>
+                            <p className="text-sm text-gray-500">共 {answerSheetQuestions.length} 题</p>
+                          </div>
+                          <button
+                            onClick={addAnswerSheetQuestion}
+                            className="px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+                            style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)', color: 'white' }}
+                          >
+                            <i className="fas fa-plus mr-1"></i>添加题目
+                          </button>
+                        </div>
+
+                        {answerSheetQuestions.length === 0 ? (
+                          <div className="rounded-xl border border-dashed border-gray-300 p-12 text-center text-gray-400">
+                            <i className="fas fa-clipboard-list text-4xl mb-3 opacity-50"></i>
+                            <p>暂无题目，请点击"添加题目"开始配置答题卡</p>
+                            <p className="text-xs mt-1">建议按照 PDF 考卷中的题号顺序配置</p>
+                          </div>
+                        ) : (
+                          <div className="space-y-4">
+                            {answerSheetQuestions.map((q, index) => (
+                              <div key={q.id} className="bg-gray-50 rounded-xl p-4 border border-gray-200">
+                                <div className="flex items-center justify-between mb-3">
+                                  <div className="flex items-center gap-2">
+                                    <span className="w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold text-white" style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}>{index + 1}</span>
+                                    <select
+                                      value={q.type}
+                                      onChange={(e) => updateAnswerSheetQuestion(q.id, 'type', e.target.value)}
+                                      className="text-xs bg-white border border-gray-300 rounded px-2 py-1 text-gray-600 outline-none"
+                                    >
+                                      <option value="single_choice">单选题</option>
+                                      <option value="multiple_choice">多选题</option>
+                                      <option value="true_false">判断题</option>
+                                      <option value="fill_in_the_blank_single">填空题（单个空）</option>
+                                      <option value="fill_in_the_blank_multi">多空填空题</option>
+                                      <option value="short_answer">简答题</option>
+                                    </select>
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    <button onClick={() => moveAnswerSheetQuestion(index, 'up')} disabled={index === 0} className="p-1 text-gray-400 hover:text-gray-600 disabled:opacity-30"><i className="fas fa-chevron-up"></i></button>
+                                    <button onClick={() => moveAnswerSheetQuestion(index, 'down')} disabled={index === answerSheetQuestions.length - 1} className="p-1 text-gray-400 hover:text-gray-600 disabled:opacity-30"><i className="fas fa-chevron-down"></i></button>
+                                    <button onClick={() => removeAnswerSheetQuestion(q.id)} className="p-1 text-gray-400 hover:text-red-500"><i className="fas fa-trash-alt"></i></button>
+                                  </div>
+                                </div>
+
+                                <input
+                                  value={q.text}
+                                  onChange={(e) => updateAnswerSheetQuestion(q.id, 'text', e.target.value)}
+                                  placeholder={`第 ${index + 1} 题描述（建议对应 PDF 题号，如"第一大题第3小题"）`}
+                                  className="w-full border border-gray-300 rounded-lg p-2 text-sm mb-3 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                                />
+
+                                <div className="flex items-center gap-2 mb-3">
+                                  <label className="text-xs text-gray-500">分值：</label>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    max="100"
+                                    value={q.score || 10}
+                                    onChange={(e) => updateAnswerSheetQuestion(q.id, 'score', parseInt(e.target.value) || 10)}
+                                    className="w-20 border border-gray-300 rounded px-2 py-1 text-sm"
+                                  />
+                                </div>
+
+                                <div className="space-y-2">
+                                  <label className="block text-xs font-medium text-gray-700">
+                                    正确答案
+                                    {q.type === 'single_choice' && (
+                                      <span className="ml-1 font-normal text-gray-500">（如 A）</span>
+                                    )}
+                                    {q.type === 'multiple_choice' && (
+                                      <span className="ml-1 font-normal text-gray-500">（如 ABC，不要加入符号）</span>
+                                    )}
+                                    {q.type === 'true_false' && (
+                                      <span className="ml-1 font-normal text-gray-500">（如 正确 / 错误）</span>
+                                    )}
+                                    {q.type === 'fill_in_the_blank_single' && (
+                                      <span className="ml-1 font-normal text-gray-500">（标准答案文本）</span>
+                                    )}
+                                    {q.type === 'fill_in_the_blank_multi' && (
+                                      <span className="ml-1 font-normal text-gray-500">（如 答案1,答案2）</span>
+                                    )}
+                                    {q.type === 'short_answer' && (
+                                      <span className="ml-1 font-normal text-gray-500">（参考答案，供审核时参考）</span>
+                                    )}
+                                  </label>
+                                  {q.type === 'short_answer' ? (
+                                    <textarea
+                                      value={q.correctAnswer}
+                                      onChange={(e) => updateAnswerSheetQuestion(q.id, 'correctAnswer', e.target.value)}
+                                      placeholder="参考答案（供管理员审核时参考）"
+                                      className="w-full border border-gray-300 rounded-lg p-2 text-sm min-h-[60px] resize-y"
+                                    />
+                                  ) : (
+                                    <input
+                                      value={q.correctAnswer}
+                                      onChange={(e) => updateAnswerSheetQuestion(q.id, 'correctAnswer', e.target.value)}
+                                      placeholder={
+                                        q.type === 'single_choice' ? '如：A'
+                                        : q.type === 'multiple_choice' ? '如：ABC'
+                                        : q.type === 'true_false' ? '如：正确'
+                                        : q.type === 'fill_in_the_blank_multi' ? '如：答案1,答案2'
+                                        : '标准答案'
+                                      }
+                                      className="w-full border border-gray-300 rounded-lg p-2 text-sm"
+                                    />
+                                  )}
+                                  {q.type === 'short_answer' && (
+                                    <div className="text-xs text-amber-600 bg-amber-50 rounded px-2 py-1">
+                                      <i className="fas fa-exclamation-triangle mr-1"></i>
+                                      简答题需人工判分，已自动锁定成绩审核模式
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="mt-3">
+                                  <label className="block text-xs font-medium text-gray-700 mb-1">解析（选填）</label>
+                                  <textarea
+                                    value={q.analysis || ''}
+                                    onChange={(e) => updateAnswerSheetQuestion(q.id, 'analysis', e.target.value)}
+                                    placeholder="题目解析"
+                                    className="w-full border border-gray-300 rounded-lg p-2 text-sm min-h-[50px] resize-y"
+                                  />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {answerSheetQuestions.some((q: Question) => q.type === 'short_answer') && (
+                        <div className="text-xs text-amber-600 bg-amber-50 rounded-lg px-3 py-2 border border-amber-200">
+                          <i className="fas fa-exclamation-triangle mr-1"></i>
+                          检测到简答题，成绩发布方式已自动锁定为"人工审核"
+                        </div>
+                      )}
+                    </div>
+                  )}
+                    </div>
+                  )}
+
                   {examCreationStep === 'publish' && (
                     <div className="space-y-4">
                       <div className="bg-green-50 p-4 rounded-md">
@@ -2623,9 +3275,23 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                             <span>{newExamData.deadline}</span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-gray-600">题目数量:</span>
-                            <span>{newExamData.questions.length}题</span>
+                            <span className="text-gray-600">考卷类型:</span>
+                            <span>{newExamData.examPaperType === 'online' ? '在线出题' : '手动上传'}</span>
                           </div>
+                          <div className="flex justify-between">
+                            <span className="text-gray-600">题目数量:</span>
+                            <span>{(newExamData.examPaperType === 'online' ? newExamData.questions.length : answerSheetQuestions.length)}题</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-gray-600">成绩发布方式:</span>
+                            <span>{newExamData.scoreReleaseMode === 'immediate' ? '即时发布' : '人工审核'}</span>
+                          </div>
+                          {newExamData.examPaperType === 'manual_upload' && newExamData.pdfUrl && (
+                            <div className="flex justify-between">
+                              <span className="text-gray-600">PDF 考卷:</span>
+                              <a href={newExamData.pdfUrl} target="_blank" rel="noopener noreferrer" className="text-xs hover:underline" style={{ color: '#c41e3a' }}>预览</a>
+                            </div>
+                          )}
                           <div className="flex justify-between">
                             <span className="text-gray-600">需要课程完成:</span>
                             <span>{newExamData.requireCourseCompletion ? '是' : '否'}</span>
@@ -2634,7 +3300,7 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                       </div>
                     </div>
                   )}
-                  
+
                   {/* Step Navigation Buttons */}
                   <div className="mt-6 flex justify-between">
                     {examCreationStep !== 'info' && (
@@ -2673,7 +3339,29 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
 
                       {examCreationStep === 'questions' && (
                         <button
-                          onClick={() => setExamCreationStep('publish')}
+                          onClick={() => {
+                            if (newExamData.examPaperType === 'manual_upload') {
+                              if (!newExamData.pdfUrl) {
+                                alert('请上传 PDF 考卷');
+                                return;
+                              }
+                              if (answerSheetQuestions.length === 0) {
+                                alert('请至少配置一道答题卡题目');
+                                return;
+                              }
+                              const missingAnswer = answerSheetQuestions.find((q: Question) => !q.correctAnswer || q.correctAnswer.trim() === '');
+                              if (missingAnswer) {
+                                alert('请为所有题目设置正确答案');
+                                return;
+                              }
+                            } else {
+                              if (newExamData.questions.length === 0) {
+                                alert('请至少添加一道题目');
+                                return;
+                              }
+                            }
+                            setExamCreationStep('publish');
+                          }}
                           className="px-6 py-2.5 text-white text-sm font-medium transition-all hover:-translate-y-0.5 rounded-full"
                           style={{
                             background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)'
@@ -2946,13 +3634,13 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                           <div style={{ color: '#8b6b6b' }}>状态</div>
                           <div>
                             <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${
-                              (selectedExam.examStatus || selectedExam.status) === '草稿' || selectedExam.status === 'draft'
+                              selectedExam.status === 'draft'
                                 ? 'bg-yellow-50 text-yellow-700 border-yellow-200'
                                 : selectedExam.derivedStatus === 'In Progress'
                                   ? 'bg-blue-50 text-blue-700 border-blue-200'
                                   : 'bg-gray-50 text-gray-700 border-gray-200'
                             }`}>
-                              {(selectedExam.examStatus || selectedExam.status) === '草稿' || selectedExam.status === 'draft'
+                              {selectedExam.status === 'draft'
                                 ? '草稿'
                                 : selectedExam.derivedStatus === 'In Progress'
                                   ? '进行中'
@@ -3452,8 +4140,11 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                   {question.type === 'true_false' && (
                                     <span className="inline-block px-2 py-0.5 rounded text-xs mr-2 mb-2" style={{ backgroundColor: 'rgba(245, 158, 11, 0.1)', color: '#b45309' }}>判断题</span>
                                   )}
-                                  {question.type === 'fill_in_the_blank' && (
-                                    <span className="inline-block px-2 py-0.5 rounded text-xs mr-2 mb-2" style={{ backgroundColor: 'rgba(139, 92, 246, 0.1)', color: '#7c3aed' }}>填空题</span>
+                                  {question.type === 'fill_in_the_blank_single' && (
+                                    <span className="inline-block px-2 py-0.5 rounded text-xs mr-2 mb-2" style={{ backgroundColor: 'rgba(139, 92, 246, 0.1)', color: '#7c3aed' }}>填空题（单空）</span>
+                                  )}
+                                  {question.type === 'fill_in_the_blank_multi' && (
+                                    <span className="inline-block px-2 py-0.5 rounded text-xs mr-2 mb-2" style={{ backgroundColor: 'rgba(139, 92, 246, 0.1)', color: '#7c3aed' }}>填空题（多空）</span>
                                   )}
                                   <p className="text-sm font-medium" style={{ color: '#2d1810' }}>{question.text}</p>
                                 </div>
@@ -3461,22 +4152,37 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                 {/* 选项 */}
                                 {(question.choices && question.choices.length > 0) || (question.options && question.options.length > 0) && (
                                   <div className="mt-2 space-y-1 mb-3">
-                                    {(question.choices || question.options).map((option: any, optIndex: number) => {
-                                      const optionId = option.id || String.fromCharCode(65 + optIndex); // 生成 A, B, C, D...
-                                      const optionText = option.text || option;
-                                      const isCorrect = Array.isArray(question.correctAnswer)
-                                        ? question.correctAnswer.includes(optionId) || question.correctAnswer.includes(optionText)
-                                        : question.correctAnswer === optionId || question.correctAnswer === optionText;
+                                    {(() => {
+                                      let correctAnswers: string[] = [];
+                                      if (question.type === 'multiple_choice' && question.correctAnswer) {
+                                        try {
+                                          const parsed = JSON.parse(question.correctAnswer);
+                                          if (Array.isArray(parsed)) correctAnswers = parsed;
+                                        } catch {
+                                          if (question.correctAnswer.includes(',')) {
+                                            correctAnswers = question.correctAnswer.split(',').map((s: string) => s.trim());
+                                          } else {
+                                            correctAnswers = [question.correctAnswer];
+                                          }
+                                        }
+                                      } else {
+                                        correctAnswers = [question.correctAnswer];
+                                      }
+                                      return (question.choices || question.options).map((option: any, optIndex: number) => {
+                                        const optionId = option.id || String.fromCharCode(65 + optIndex);
+                                        const optionText = option.text || option;
+                                        const isCorrect = correctAnswers.includes(optionId) || correctAnswers.includes(optionText);
 
-                                      return (
-                                        <div key={optionId || optIndex} className="text-xs" style={{ color: isCorrect ? '#16a34a' : '#5c4033' }}>
-                                          <span className="font-medium">{optionId.toUpperCase()}.</span> {optionText}
-                                          {isCorrect && (
-                                            <span className="inline-block px-1.5 py-0.5 rounded text-xs ml-2" style={{ backgroundColor: 'rgba(22, 163, 74, 0.1)', color: '#16a34a' }}>正确答案</span>
-                                          )}
-                                        </div>
-                                      );
-                                    })}
+                                        return (
+                                          <div key={optionId || optIndex} className="text-xs" style={{ color: isCorrect ? '#16a34a' : '#5c4033' }}>
+                                            <span className="font-medium">{optionId.toUpperCase()}.</span> {optionText}
+                                            {isCorrect && (
+                                              <span className="inline-block px-1.5 py-0.5 rounded text-xs ml-2" style={{ backgroundColor: 'rgba(22, 163, 74, 0.1)', color: '#16a34a' }}>正确答案</span>
+                                            )}
+                                          </div>
+                                        );
+                                      });
+                                    })()}
                                   </div>
                                 )}
 
@@ -3489,12 +4195,35 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                   </div>
                                 )}
 
-                                {/* 填空题答案 */}
-                                {question.type === 'fill_in_the_blank' && (
+                                {/* 单空填空题答案 */}
+                                {question.type === 'fill_in_the_blank_single' && (
                                   <div className="mt-2 mb-3">
                                     <div className="text-xs font-medium" style={{ color: '#16a34a' }}>
                                       正确答案: {question.correctAnswer}
                                     </div>
+                                  </div>
+                                )}
+
+                                {/* 多空填空题答案 */}
+                                {question.type === 'fill_in_the_blank_multi' && (
+                                  <div className="mt-2 mb-3 space-y-1">
+                                    {(() => {
+                                      try {
+                                        const parsed = JSON.parse(question.correctAnswer);
+                                        if (Array.isArray(parsed)) {
+                                          return parsed.map((ans: string, idx: number) => (
+                                            <div key={idx} className="text-xs font-medium" style={{ color: '#16a34a' }}>
+                                              第{idx + 1}空：{ans}
+                                            </div>
+                                          ));
+                                        }
+                                      } catch {}
+                                      return (
+                                        <div className="text-xs font-medium" style={{ color: '#16a34a' }}>
+                                          正确答案: {question.correctAnswer}
+                                        </div>
+                                      );
+                                    })()}
                                   </div>
                                 )}
 
@@ -3726,8 +4455,27 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                     </div>
 
                     <div
+                      className={`p-3 rounded-md border cursor-pointer transition-colors ${selectedQuestionType === 'multiple' ? '' : 'hover:bg-white'}`}
+                      style={selectedQuestionType === 'multiple'
+                        ? { background: 'rgba(196, 30, 58, 0.05)', border: '1px solid #c41e3a' }
+                        : { background: 'white', border: '1px solid rgba(196, 30, 58, 0.1)' }
+                      }
+                      onClick={() => handleBankQuestionTypeChange('multiple')}
+                    >
+                      <div className="flex justify-between items-center">
+                        <div className="flex items-center gap-2">
+                          <i className="fas fa-check-square text-sm" style={{ color: '#c41e3a' }}></i>
+                          <span className="text-sm font-medium" style={{ color: '#2d1810' }}>多选题</span>
+                        </div>
+                        <span className="text-xs px-2 py-1 rounded-full" style={{ background: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a' }}>
+                          {selectedQuestionBank.questionStats?.multiple || 0} 题
+                        </span>
+                      </div>
+                    </div>
+
+                    <div
                       className={`p-3 rounded-md border cursor-pointer transition-colors ${selectedQuestionType === 'judgment' ? '' : 'hover:bg-white'}`}
-                      style={selectedQuestionType === 'judgment' 
+                      style={selectedQuestionType === 'judgment'
                         ? { background: 'rgba(196, 30, 58, 0.05)', border: '1px solid #c41e3a' }
                         : { background: 'white', border: '1px solid rgba(196, 30, 58, 0.1)' }
                       }
@@ -3746,7 +4494,7 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
 
                     <div
                       className={`p-3 rounded-md border cursor-pointer transition-colors ${selectedQuestionType === 'fill' ? '' : 'hover:bg-white'}`}
-                      style={selectedQuestionType === 'fill' 
+                      style={selectedQuestionType === 'fill'
                         ? { background: 'rgba(196, 30, 58, 0.05)', border: '1px solid #c41e3a' }
                         : { background: 'white', border: '1px solid rgba(196, 30, 58, 0.1)' }
                       }
@@ -3755,10 +4503,29 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                       <div className="flex justify-between items-center">
                         <div className="flex items-center gap-2">
                           <i className="fas fa-pen text-sm" style={{ color: '#c41e3a' }}></i>
-                          <span className="text-sm font-medium" style={{ color: '#2d1810' }}>填空题</span>
+                          <span className="text-sm font-medium" style={{ color: '#2d1810' }}>填空题（单空）</span>
                         </div>
                         <span className="text-xs px-2 py-1 rounded-full" style={{ background: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a' }}>
                           {selectedQuestionBank.questionStats?.fill || 0} 题
+                        </span>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`p-3 rounded-md border cursor-pointer transition-colors ${selectedQuestionType === 'fill_multi' ? '' : 'hover:bg-white'}`}
+                      style={selectedQuestionType === 'fill_multi'
+                        ? { background: 'rgba(196, 30, 58, 0.05)', border: '1px solid #c41e3a' }
+                        : { background: 'white', border: '1px solid rgba(196, 30, 58, 0.1)' }
+                      }
+                      onClick={() => handleBankQuestionTypeChange('fill_multi')}
+                    >
+                      <div className="flex justify-between items-center">
+                        <div className="flex items-center gap-2">
+                          <i className="fas fa-pen text-sm" style={{ color: '#c41e3a' }}></i>
+                          <span className="text-sm font-medium" style={{ color: '#2d1810' }}>填空题（多空）</span>
+                        </div>
+                        <span className="text-xs px-2 py-1 rounded-full" style={{ background: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a' }}>
+                          {selectedQuestionBank.questionStats?.fill_multi || 0} 题
                         </span>
                       </div>
                     </div>
@@ -3802,8 +4569,10 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                 <div className="flex-1 p-4 overflow-y-auto" style={{ background: 'linear-gradient(135deg, #fdf8f8 0%, #ffffff 100%)' }}>
                   <div className="mb-4 flex justify-between items-center">
                     <h4 className="text-sm font-medium" style={{ color: '#2d1810' }}>
-                      {selectedQuestionType === 'single' ? '单选题列表' : 
-                       selectedQuestionType === 'judgment' ? '判断题列表' : '填空题列表'}
+                      {selectedQuestionType === 'single' ? '单选题列表' :
+                       selectedQuestionType === 'multiple' ? '多选题列表' :
+                       selectedQuestionType === 'judgment' ? '判断题列表' :
+                       selectedQuestionType === 'fill' ? '填空题（单空）列表' : '填空题（多空）列表'}
                     </h4>
                     <div className="text-xs" style={{ color: '#d4a5a5' }}>
                       共 {selectedQuestionBank.questionStats?.[selectedQuestionType] || 0} 题
@@ -3820,8 +4589,10 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                       <div className="text-center py-8" style={{ color: '#d4a5a5' }}>
                         <i className="fas fa-question-circle text-2xl mb-2" style={{ opacity: 0.5 }}></i>
                         <p className="text-sm">
-                          暂无{selectedQuestionType === 'single' ? '单选题' : 
-                                 selectedQuestionType === 'judgment' ? '判断题' : '填空题'}，点击左侧按钮添加
+                          暂无{selectedQuestionType === 'single' ? '单选题' :
+                                 selectedQuestionType === 'multiple' ? '多选题' :
+                                 selectedQuestionType === 'judgment' ? '判断题' :
+                                 selectedQuestionType === 'fill' ? '填空题（单空）' : '填空题（多空）'}，点击左侧按钮添加
                         </p>
                       </div>
                     ) : (
@@ -3833,7 +4604,9 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                               <div className="flex justify-between items-center mb-2">
                                 <span className="text-xs px-2 py-1 rounded-full" style={{ background: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a' }}>
                                   {editingQuestionData.type === 'single_choice' ? '单选题' :
-                                   editingQuestionData.type === 'true_false' ? '判断题' : '填空题'}
+                                   editingQuestionData.type === 'multiple_choice' ? '多选题' :
+                                   editingQuestionData.type === 'true_false' ? '判断题' :
+                                   editingQuestionData.type === 'fill_in_the_blank_single' ? '填空题（单空）' : '填空题（多空）'}
                                 </span>
                                 <span className="text-xs" style={{ color: '#d4a5a5' }}>编辑模式</span>
                               </div>
@@ -3853,8 +4626,8 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                 />
                               </div>
 
-                              {/* 选项编辑（单选题和判断题） */}
-                              {(editingQuestionData.type === 'single_choice' || editingQuestionData.type === 'true_false') && (
+                              {/* 选项编辑（单选题、多选题和判断题） */}
+                              {(editingQuestionData.type === 'single_choice' || editingQuestionData.type === 'multiple_choice' || editingQuestionData.type === 'true_false') && (
                                 <div>
                                   <label className="block text-xs font-medium mb-2" style={{ color: '#2d1810' }}>选项</label>
                                   <div className="space-y-2">
@@ -3870,27 +4643,47 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                           onBlur={(e) => e.target.style.borderColor = 'rgba(196, 30, 58, 0.2)'}
                                           placeholder={`选项 ${String.fromCharCode(65 + optIndex)}`}
                                         />
-                                        <input
-                                          type="radio"
-                                          name={`correct-${question.id}`}
-                                          checked={editingQuestionData.correctAnswer === opt}
-                                          onChange={() => updateEditingQuestionField('correctAnswer', opt)}
-                                          className="w-4 h-4"
-                                          style={{ accentColor: '#c41e3a' }}
-                                          title="设为正确答案"
-                                        />
+                                        {editingQuestionData.type === 'multiple_choice' ? (
+                                          <input
+                                            type="checkbox"
+                                            checked={(editingQuestionData.correctAnswer || '').split(',').includes(opt)}
+                                            onChange={(e) => {
+                                              const currentAnswers = (editingQuestionData.correctAnswer || '').split(',').filter(Boolean);
+                                              let newAnswers;
+                                              if (e.target.checked) {
+                                                newAnswers = [...currentAnswers, opt];
+                                              } else {
+                                                newAnswers = currentAnswers.filter(a => a !== opt);
+                                              }
+                                              updateEditingQuestionField('correctAnswer', newAnswers.join(','));
+                                            }}
+                                            className="w-4 h-4"
+                                            style={{ accentColor: '#c41e3a' }}
+                                            title="设为正确答案"
+                                          />
+                                        ) : (
+                                          <input
+                                            type="radio"
+                                            name={`correct-${question.id}`}
+                                            checked={editingQuestionData.correctAnswer === opt}
+                                            onChange={() => updateEditingQuestionField('correctAnswer', opt)}
+                                            className="w-4 h-4"
+                                            style={{ accentColor: '#c41e3a' }}
+                                            title="设为正确答案"
+                                          />
+                                        )}
                                       </div>
                                     ))}
                                   </div>
                                   <p className="text-xs mt-1" style={{ color: '#d4a5a5' }}>
                                     <i className="fas fa-info-circle mr-1"></i>
-                                    选择单选框标记正确答案
+                                    {editingQuestionData.type === 'multiple_choice' ? '勾选多个选项标记正确答案' : '选择单选框标记正确答案'}
                                   </p>
                                 </div>
                               )}
 
                               {/* 正确答案编辑（填空题） */}
-                              {editingQuestionData.type === 'fill_in_the_blank' && (
+                              {(editingQuestionData.type === 'fill_in_the_blank_single' || editingQuestionData.type === 'fill_in_the_blank_multi') && (
                                 <div>
                                   <label className="block text-xs font-medium mb-1" style={{ color: '#2d1810' }}>正确答案</label>
                                   <input
@@ -3901,7 +4694,7 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                     style={{ borderColor: 'rgba(196, 30, 58, 0.2)' }}
                                     onFocus={(e) => e.target.style.borderColor = '#c41e3a'}
                                     onBlur={(e) => e.target.style.borderColor = 'rgba(196, 30, 58, 0.2)'}
-                                    placeholder="请输入正确答案"
+                                    placeholder={editingQuestionData.type === 'fill_in_the_blank_multi' ? "多个答案用逗号分隔" : "请输入正确答案"}
                                   />
                                 </div>
                               )}
@@ -3958,7 +4751,9 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                 <div className="flex items-center gap-2">
                                   <span className="text-xs px-2 py-1 rounded-full" style={{ background: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a' }}>
                                     {question.type === 'single_choice' ? '单选题' :
-                                     question.type === 'true_false' ? '判断题' : '填空题'}
+                                     question.type === 'multiple_choice' ? '多选题' :
+                                     question.type === 'true_false' ? '判断题' :
+                                     question.type === 'fill_in_the_blank_single' ? '填空题（单空）' : '填空题（多空）'}
                                   </span>
                                 </div>
                                 <div className="flex items-center gap-2">
@@ -3985,10 +4780,12 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                 {question.text}
                               </div>
 
-                              {(question.type === 'single_choice' || question.type === 'true_false') && question.options && question.options.length > 0 && (
+                              {(question.type === 'single_choice' || question.type === 'multiple_choice' || question.type === 'true_false') && question.options && question.options.length > 0 && (
                                 <div className="space-y-2 mb-3">
                                   {question.options.map((opt: string, optIndex: number) => {
-                                    const isCorrect = question.correctAnswer === opt;
+                                    const isCorrect = question.type === 'multiple_choice'
+                                      ? (question.correctAnswer || '').split(',').includes(opt)
+                                      : question.correctAnswer === opt;
                                     return (
                                       <div key={optIndex} className="px-3 py-2 rounded" style={{ border: isCorrect ? '1px solid #22c55e' : '1px solid rgba(196, 30, 58, 0.1)', background: isCorrect ? 'rgba(34, 197, 94, 0.05)' : 'white' }}>
                                         <div className="flex items-center gap-2">
@@ -4110,18 +4907,26 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                      {/* 基于课程文件夹出题 */}
                      {bankActiveGenerationTab === 'folder' && (
                        <>
-                         <div className="grid grid-cols-3 gap-6">
+                         <div className="grid grid-cols-5 gap-4">
                          <div>
-                            <label className="block text-xs font-bold text-[#8b6b6b] mb-1">单选题数量</label>
+                            <label className="block text-xs font-bold text-[#8b6b6b] mb-1">单选题</label>
                             <input type="number" min="0" value={countChoice} onChange={e => setCountChoice(Number(e.target.value))} className="w-full border border-[#e8d5d5] rounded-lg p-2 text-sm outline-none focus:border-[#c41e3a] focus:ring-1 focus:ring-[#c41e3a] bg-[#fdf8f8]" disabled={isGeneratingBankQuestions} />
                          </div>
                          <div>
-                            <label className="block text-xs font-bold text-[#8b6b6b] mb-1">判断题数量</label>
+                            <label className="block text-xs font-bold text-[#8b6b6b] mb-1">多选题</label>
+                            <input type="number" min="0" value={countMultipleChoice} onChange={e => setCountMultipleChoice(Number(e.target.value))} className="w-full border border-[#e8d5d5] rounded-lg p-2 text-sm outline-none focus:border-[#c41e3a] focus:ring-1 focus:ring-[#c41e3a] bg-[#fdf8f8]" disabled={isGeneratingBankQuestions} />
+                         </div>
+                         <div>
+                            <label className="block text-xs font-bold text-[#8b6b6b] mb-1">判断题</label>
                             <input type="number" min="0" value={countTrueFalse} onChange={e => setCountTrueFalse(Number(e.target.value))} className="w-full border border-[#e8d5d5] rounded-lg p-2 text-sm outline-none focus:border-[#c41e3a] focus:ring-1 focus:ring-[#c41e3a] bg-[#fdf8f8]" disabled={isGeneratingBankQuestions} />
                          </div>
                          <div>
-                            <label className="block text-xs font-bold text-[#8b6b6b] mb-1">填空题数量</label>
+                            <label className="block text-xs font-bold text-[#8b6b6b] mb-1">填空（单空）</label>
                             <input type="number" min="0" value={countFillInBlank} onChange={e => setCountFillInBlank(Number(e.target.value))} className="w-full border border-[#e8d5d5] rounded-lg p-2 text-sm outline-none focus:border-[#c41e3a] focus:ring-1 focus:ring-[#c41e3a] bg-[#fdf8f8]" disabled={isGeneratingBankQuestions} />
+                         </div>
+                         <div>
+                            <label className="block text-xs font-bold text-[#8b6b6b] mb-1">填空（多空）</label>
+                            <input type="number" min="0" value={countFillInBlankMulti} onChange={e => setCountFillInBlankMulti(Number(e.target.value))} className="w-full border border-[#e8d5d5] rounded-lg p-2 text-sm outline-none focus:border-[#c41e3a] focus:ring-1 focus:ring-[#c41e3a] bg-[#fdf8f8]" disabled={isGeneratingBankQuestions} />
                          </div>
                      </div>
 
@@ -4237,8 +5042,10 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                    <div key={typeConfig.type} className="flex flex-col gap-2">
                                      <label className="text-sm text-[#5c4033]">
                                        {typeConfig.type === 'single_choice' && '单选题'}
+                                       {typeConfig.type === 'multiple_choice' && '多选题'}
                                        {typeConfig.type === 'true_false' && '判断题'}
-                                       {typeConfig.type === 'fill_in_the_blank' && '填空题'}
+                                       {typeConfig.type === 'fill_in_the_blank_single' && '填空题（单空）'}
+                                       {typeConfig.type === 'fill_in_the_blank_multi' && '填空题（多空）'}
                                      </label>
                                      <input
                                        type="number"
@@ -4319,8 +5126,10 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                             <div className="flex items-center gap-2 mb-2">
                                                 <span className="text-xs bg-white border border-[#e8d5d5] rounded-lg px-2 py-1 text-[#5c4033]">
                                                   {q.type === 'single_choice' ? '单选题' :
+                                                   q.type === 'multiple_choice' ? '多选题' :
                                                    q.type === 'true_false' ? '判断题' :
-                                                   q.type === 'fill_in_the_blank' ? '填空题' : q.type}
+                                                   q.type === 'fill_in_the_blank_single' ? '填空题（单空）' :
+                                                   q.type === 'fill_in_the_blank_multi' ? '填空题（多空）' : q.type}
                                                 </span>
                                             </div>
 
@@ -4328,10 +5137,12 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                               {q.text}
                                             </div>
 
-                                            {(q.type === 'single_choice' || q.type === 'true_false') && q.options && q.options.length > 0 && (
+                                            {(q.type === 'single_choice' || q.type === 'multiple_choice' || q.type === 'true_false') && q.options && q.options.length > 0 && (
                                                 <div className="space-y-2">
                                                     {q.options.map((opt: any, optIndex: number) => {
-                                                      const isCorrect = q.correctAnswer === opt;
+                                                      const isCorrect = q.type === 'multiple_choice'
+                                                        ? (q.correctAnswer || '').split(',').includes(opt)
+                                                        : q.correctAnswer === opt;
                                                       return (
                                                         <div key={optIndex} className={`px-3 py-2 rounded-lg border ${isCorrect ? 'border-[#16a34a] bg-green-50' : 'border-[#e8d5d5]'}`}>
                                                           <div className="flex items-center gap-2">
@@ -4548,26 +5359,32 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                   <div className="space-y-5">
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">题目类型</label>
-                      <select 
+                      <select
                         value={newBankQuestion.type}
                         onChange={(e) => {
                           const selectedType = e.target.value as Question['type'];
-                          let defaultOptions = ['', '', '', ''];
-                          if (selectedType === 'true_false') {
+                          let defaultOptions: string[] = [];
+                          let defaultCorrect = '';
+                          if (selectedType === 'single_choice' || selectedType === 'multiple_choice') {
+                            defaultOptions = ['', '', '', ''];
+                          } else if (selectedType === 'true_false') {
                             defaultOptions = ['正确', '错误'];
+                            defaultCorrect = '正确';
                           }
                           setNewBankQuestion({
-                            ...newBankQuestion, 
+                            ...newBankQuestion,
                             type: selectedType,
                             options: defaultOptions,
-                            correctAnswer: selectedType === 'true_false' ? '正确' : ''
+                            correctAnswer: defaultCorrect
                           });
                         }}
                         className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-purple-400"
                       >
                         <option value="single_choice">单选题</option>
+                        <option value="multiple_choice">多选题</option>
                         <option value="true_false">判断题</option>
-                        <option value="fill_in_the_blank">填空题</option>
+                        <option value="fill_in_the_blank_single">填空题（单空）</option>
+                        <option value="fill_in_the_blank_multi">填空题（多空）</option>
                       </select>
                     </div>
                     
@@ -4576,12 +5393,12 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                       <textarea 
                         value={newBankQuestion.text}
                         onChange={(e) => setNewBankQuestion({...newBankQuestion, text: e.target.value})}
-                        placeholder={newBankQuestion.type === 'fill_in_the_blank' ? "请输入题目，使用四个下划线 ____ 代表填空位置" : "请输入题目内容..."}
+                        placeholder={newBankQuestion.type === 'fill_in_the_blank_single' || newBankQuestion.type === 'fill_in_the_blank_multi' ? "请输入题目，使用四个下划线 ____ 代表填空位置" : "请输入题目内容..."}
                         className="w-full border border-gray-300 rounded p-3 text-sm outline-none focus:border-purple-400 h-24 resize-none"
                       ></textarea>
                     </div>
                     
-                    {(newBankQuestion.type === 'single_choice' || newBankQuestion.type === 'true_false') && (
+                    {(newBankQuestion.type === 'single_choice' || newBankQuestion.type === 'multiple_choice' || newBankQuestion.type === 'true_false') && (
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">
                           {newBankQuestion.type === 'single_choice' ? '选项' : '正确答案'}
@@ -4590,8 +5407,8 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                           {newBankQuestion.type === 'true_false' ? (
                             <div className="flex gap-6">
                               <div className="flex items-center gap-3">
-                                <input 
-                                  type="radio" 
+                                <input
+                                  type="radio"
                                   name="bank-question-answer"
                                   checked={newBankQuestion.correctAnswer === '正确'}
                                   onChange={() => setNewBankQuestion({...newBankQuestion, correctAnswer: '正确'})}
@@ -4600,8 +5417,8 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                 <span className="text-sm font-medium">正确</span>
                               </div>
                               <div className="flex items-center gap-3">
-                                <input 
-                                  type="radio" 
+                                <input
+                                  type="radio"
                                   name="bank-question-answer"
                                   checked={newBankQuestion.correctAnswer === '错误'}
                                   onChange={() => setNewBankQuestion({...newBankQuestion, correctAnswer: '错误'})}
@@ -4610,17 +5427,47 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                                 <span className="text-sm font-medium">错误</span>
                               </div>
                             </div>
+                          ) : newBankQuestion.type === 'multiple_choice' ? (
+                            newBankQuestion.options.map((option, index) => (
+                              <div key={index} className="flex items-center gap-3">
+                                <input
+                                  type="checkbox"
+                                  checked={(newBankQuestion.correctAnswer || '').split(',').includes(option)}
+                                  onChange={(e) => {
+                                    const currentAnswers = (newBankQuestion.correctAnswer || '').split(',').filter(Boolean);
+                                    let newAnswers;
+                                    if (e.target.checked) {
+                                      newAnswers = [...currentAnswers, option];
+                                    } else {
+                                      newAnswers = currentAnswers.filter(a => a !== option);
+                                    }
+                                    setNewBankQuestion({...newBankQuestion, correctAnswer: newAnswers.join(',')});
+                                  }}
+                                  className="text-purple-500 focus:ring-purple-500"
+                                />
+                                <input
+                                  value={option}
+                                  onChange={(e) => {
+                                    const newOptions = [...newBankQuestion.options];
+                                    newOptions[index] = e.target.value;
+                                    setNewBankQuestion({...newBankQuestion, options: newOptions});
+                                  }}
+                                  className="flex-1 border border-gray-300 rounded p-2 text-sm outline-none focus:border-purple-400"
+                                  placeholder={`选项 ${String.fromCharCode(65 + index)}`}
+                                />
+                              </div>
+                            ))
                           ) : (
                             newBankQuestion.options.map((option, index) => (
                               <div key={index} className="flex items-center gap-3">
-                                <input 
-                                  type="radio" 
+                                <input
+                                  type="radio"
                                   name="bank-question-answer"
                                   checked={newBankQuestion.correctAnswer === option}
                                   onChange={() => setNewBankQuestion({...newBankQuestion, correctAnswer: option})}
                                   className="text-purple-500 focus:ring-purple-500"
                                 />
-                                <input 
+                                <input
                                   value={option}
                                   onChange={(e) => {
                                     const newOptions = [...newBankQuestion.options];
@@ -4637,15 +5484,15 @@ const CourseResourceDrawer: React.FC<CourseResourceDrawerProps> = ({
                       </div>
                     )}
                     
-                    {newBankQuestion.type === 'fill_in_the_blank' && (
+                    {(newBankQuestion.type === 'fill_in_the_blank_single' || newBankQuestion.type === 'fill_in_the_blank_multi') && (
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">正确答案</label>
-                        <input 
+                        <input
                           type="text"
                           value={newBankQuestion.correctAnswer}
                           onChange={(e) => setNewBankQuestion({...newBankQuestion, correctAnswer: e.target.value})}
                           className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-purple-400"
-                          placeholder="请输入正确答案"
+                          placeholder={newBankQuestion.type === 'fill_in_the_blank_multi' ? "多个答案用逗号分隔" : "请输入正确答案"}
                         />
                       </div>
                     )}

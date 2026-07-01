@@ -32,6 +32,11 @@ const App: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<Tab>('course-learning');
   const [personalTab, setPersonalTab] = useState<'overview' | 'messages'>('overview');
 
+  // 移动端导航抽屉和头像下拉菜单状态
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [userDropdownOpen, setUserDropdownOpen] = useState(false);
+  const userDropdownRef = useRef<HTMLDivElement>(null);
+
   // 登录后系统公告弹窗状态
   const [announcementModalOpen, setAnnouncementModalOpen] = useState(false);
   const [unreadAnnouncements, setUnreadAnnouncements] = useState<any[]>([]);
@@ -48,6 +53,33 @@ const App: React.FC = () => {
       window.history.replaceState({}, '', window.location.pathname);
     }
   }, []);
+
+  // 点击外部关闭头像下拉菜单
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (userDropdownRef.current && !userDropdownRef.current.contains(event.target as Node)) {
+        setUserDropdownOpen(false);
+      }
+    };
+    if (userDropdownOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [userDropdownOpen]);
+
+  // 移动端菜单打开时禁止背景滚动
+  useEffect(() => {
+    if (mobileMenuOpen) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [mobileMenuOpen]);
   
   // Centralized State
   const [courses, setCourses] = useState<Course[]>([]);
@@ -474,57 +506,65 @@ const App: React.FC = () => {
           }
         `}</style>
         {/* Top Header */}
-        <header 
-          className="h-16 flex items-center justify-between px-6 z-50 sticky top-0"
-          style={{ 
+        <header
+          className="h-16 flex items-center justify-between px-4 md:px-6 z-50 sticky top-0"
+          style={{
             backgroundColor: 'rgba(255, 255, 255, 0.92)',
             backdropFilter: 'blur(20px)',
             boxShadow: '0 2px 8px rgba(196, 30, 58, 0.06)',
             borderBottom: '1px solid rgba(196, 30, 58, 0.05)'
           }}
         >
-          <div className="flex items-center h-full">
+          <div className="flex items-center h-full min-w-0">
+            {/* Mobile Hamburger Button */}
+            <button
+              className="flex md:hidden items-center justify-center w-10 h-10 rounded-lg mr-2 transition-colors hover:bg-[rgba(196,30,58,0.04)]"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="打开导航菜单"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" style={{ color: '#5c4033' }} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+
             {/* Logo Area - Custom Implementation */}
-            <div className="flex items-center gap-4 mr-12 cursor-pointer" onClick={() => {
+            <div className="flex items-center gap-2 md:gap-4 mr-4 md:mr-8 lg:mr-12 cursor-pointer" onClick={() => {
               setCurrentTab('course-learning');
               refreshData();
             }}>
-               <img 
-                 src={logo} 
-                 alt="前滩31" 
-                 style={{
-                   height: '72px',
-                   width: 'auto',
-                   borderRadius: '8px'
-                 }}
+               <img
+                 src={logo}
+                 alt="前滩31"
+                 className="h-10 md:h-12 w-auto"
+                 style={{ borderRadius: '8px' }}
                />
-               <div className="w-px h-5 mx-1" style={{ backgroundColor: 'rgba(196, 30, 58, 0.2)' }}></div>
-               <span className="text-2xl font-bold" style={{ color: '#2d1810', letterSpacing: '-0.5px', fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}>智能培训平台</span>
+               <div className="hidden lg:block w-px h-5 mx-1" style={{ backgroundColor: 'rgba(196, 30, 58, 0.2)' }}></div>
+               <span className="hidden lg:inline text-lg md:text-xl lg:text-2xl font-bold whitespace-nowrap" style={{ color: '#2d1810', letterSpacing: '-0.5px', fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}>智能培训平台</span>
             </div>
 
-            {/* Navigation Links */}
-            <nav className="h-full flex space-x-1">
+            {/* Navigation Links - Desktop Only */}
+            <nav className="hidden md:flex h-full space-x-1 overflow-x-auto min-w-0">
                <button 
                  onClick={() => {
                    setCurrentTab('course-learning');
                    refreshData();
                  }}
-                 className={`h-full px-6 flex items-center gap-2 text-sm font-medium transition-all border-b-2 relative overflow-hidden
+                 className={`h-full px-3 md:px-4 lg:px-5 xl:px-6 flex items-center gap-2 whitespace-nowrap flex-shrink-0 text-sm font-medium transition-all border-b-2 relative overflow-hidden
                  ${currentTab === 'course-learning' ? 'text-[#c41e3a]' : 'border-transparent text-[#8b6b6b] hover:text-[#c41e3a] hover:bg-[rgba(196,30,58,0.04)]'}`}
                  style={{ borderColor: currentTab === 'course-learning' ? '#c41e3a' : 'transparent' }}
                >
-                 <i className="fas fa-book-reader"></i> 课程学习
+                 <i className="fas fa-book-reader"></i> <span className="hidden lg:inline">课程学习</span>
                </button>
                <button 
                  onClick={() => {
                    setCurrentTab('exam-center');
                    refreshData();
                  }}
-                 className={`h-full px-6 flex items-center gap-2 text-sm font-medium transition-all border-b-2 relative overflow-hidden
+                 className={`h-full px-3 md:px-4 lg:px-5 xl:px-6 flex items-center gap-2 whitespace-nowrap flex-shrink-0 text-sm font-medium transition-all border-b-2 relative overflow-hidden
                  ${currentTab === 'exam-center' ? 'text-[#c41e3a]' : 'border-transparent text-[#8b6b6b] hover:text-[#c41e3a] hover:bg-[rgba(196,30,58,0.04)]'}`}
                  style={{ borderColor: currentTab === 'exam-center' ? '#c41e3a' : 'transparent' }}
                >
-                 <i className="fas fa-clipboard-check"></i> 考试中心
+                 <i className="fas fa-clipboard-check"></i> <span className="hidden lg:inline">考试中心</span>
                </button>
 
                
@@ -534,7 +574,7 @@ const App: React.FC = () => {
                   setCurrentTab('my-tasks');
                   refreshData();
                 }}
-                className={`h-full px-6 flex items-center gap-2 text-sm font-medium transition-all border-b-2 relative overflow-hidden
+                className={`h-full px-3 md:px-4 lg:px-5 xl:px-6 flex items-center gap-2 whitespace-nowrap flex-shrink-0 text-sm font-medium transition-all border-b-2 relative overflow-hidden
                 ${currentTab === 'my-tasks' ? 'text-[#c41e3a]' : 'border-transparent text-[#8b6b6b] hover:text-[#c41e3a] hover:bg-[rgba(196,30,58,0.04)]'}`}
                 style={{ borderColor: currentTab === 'my-tasks' ? '#c41e3a' : 'transparent' }}
               >
@@ -547,11 +587,11 @@ const App: React.FC = () => {
                   setCurrentTab('communication');
                   refreshData();
                 }}
-                className={`h-full px-6 flex items-center gap-2 text-sm font-medium transition-all border-b-2 relative overflow-hidden
+                className={`h-full px-3 md:px-4 lg:px-5 xl:px-6 flex items-center gap-2 whitespace-nowrap flex-shrink-0 text-sm font-medium transition-all border-b-2 relative overflow-hidden
                 ${currentTab === 'communication' ? 'text-[#c41e3a]' : 'border-transparent text-[#8b6b6b] hover:text-[#c41e3a] hover:bg-[rgba(196,30,58,0.04)]'}`}
                 style={{ borderColor: currentTab === 'communication' ? '#c41e3a' : 'transparent' }}
               >
-                <i className="fas fa-comments"></i> 交流中心
+                <i className="fas fa-comments"></i> <span className="hidden lg:inline">交流中心</span>
               </button>
               
               {/* Growth Center - All roles */}
@@ -560,11 +600,11 @@ const App: React.FC = () => {
                   setCurrentTab('growth');
                   refreshData();
                 }}
-                className={`h-full px-6 flex items-center gap-2 text-sm font-medium transition-all border-b-2 relative overflow-hidden
+                className={`h-full px-3 md:px-4 lg:px-5 xl:px-6 flex items-center gap-2 whitespace-nowrap flex-shrink-0 text-sm font-medium transition-all border-b-2 relative overflow-hidden
                 ${currentTab === 'growth' ? 'text-[#c41e3a]' : 'border-transparent text-[#8b6b6b] hover:text-[#c41e3a] hover:bg-[rgba(196,30,58,0.04)]'}`}
                 style={{ borderColor: currentTab === 'growth' ? '#c41e3a' : 'transparent' }}
               >
-                <i className="fas fa-trophy"></i> 成长中心
+                <i className="fas fa-trophy"></i> <span className="hidden lg:inline">成长中心</span>
               </button>
               
               {/* Admin Center - All roles can access, but tabs inside are controlled */}
@@ -573,19 +613,19 @@ const App: React.FC = () => {
                   setCurrentTab('admin');
                   refreshData();
                 }}
-                className={`h-full px-6 flex items-center gap-2 text-sm font-medium transition-all border-b-2 relative overflow-hidden
+                className={`h-full px-3 md:px-4 lg:px-5 xl:px-6 flex items-center gap-2 whitespace-nowrap flex-shrink-0 text-sm font-medium transition-all border-b-2 relative overflow-hidden
                 ${currentTab === 'admin' ? 'text-[#c41e3a]' : 'border-transparent text-[#8b6b6b] hover:text-[#c41e3a] hover:bg-[rgba(196,30,58,0.04)]'}`}
                 style={{ borderColor: currentTab === 'admin' ? '#c41e3a' : 'transparent' }}
               >
-                <i className="fas fa-cogs"></i> 管理中心
+                <i className="fas fa-cogs"></i> <span className="hidden lg:inline">管理中心</span>
               </button>
             </nav>
           </div>
 
           {/* User Profile / Right Nav */}
-          <div className="flex items-center gap-4">
-             <button 
-               className="relative transition-colors hover:text-[#c41e3a]"
+          <div className="flex items-center gap-2 md:gap-4 flex-shrink-0">
+             <button
+               className="relative transition-colors hover:text-[#c41e3a] w-10 h-10 flex items-center justify-center rounded-lg hover:bg-[rgba(196,30,58,0.04)]"
                style={{ color: '#8b6b6b' }}
                onClick={() => handlePersonalClick('messages')}
              >
@@ -596,17 +636,53 @@ const App: React.FC = () => {
                  </span>
                )}
              </button>
-             <div 
-               className="flex items-center gap-2 cursor-pointer px-3 py-1.5 rounded-full transition-all hover:shadow-sm"
-               style={{ backgroundColor: '#f5eded' }}
-               onClick={() => handlePersonalClick('overview')}
-             >
-               <img src={user?.avatar || generateAvatarUrl(user?.name || '')} alt="User" className="w-8 h-8 rounded-full" style={{ border: '2px solid rgba(196, 30, 58, 0.1)' }} />
-               <span className="text-sm" style={{ color: '#5c4033' }}>个人中心</span>
+             {/* Desktop: click to navigate; Mobile: click to open dropdown */}
+             <div className="relative" ref={userDropdownRef}>
+               <div
+                 className="flex items-center gap-2 cursor-pointer px-2 md:px-3 py-1.5 rounded-full transition-all hover:shadow-sm"
+                 style={{ backgroundColor: '#f5eded' }}
+                 onClick={() => {
+                   if (window.innerWidth < 768) {
+                     setUserDropdownOpen(!userDropdownOpen);
+                   } else {
+                     handlePersonalClick('overview');
+                   }
+                 }}
+               >
+                 <img src={user?.avatar || generateAvatarUrl(user?.name || '')} alt="User" className="w-8 h-8 rounded-full" style={{ border: '2px solid rgba(196, 30, 58, 0.1)' }} />
+                 <span className="hidden lg:inline text-sm" style={{ color: '#5c4033' }}>个人中心</span>
+               </div>
+               {/* Mobile user dropdown */}
+               {userDropdownOpen && (
+                 <div className="md:hidden absolute right-0 mt-2 w-40 bg-white rounded-xl shadow-xl border z-[60]" style={{ borderColor: 'rgba(196, 30, 58, 0.1)' }}>
+                   <button
+                     onClick={() => { handlePersonalClick('overview'); setUserDropdownOpen(false); }}
+                     className="w-full text-left px-4 py-3 text-sm rounded-t-xl hover:bg-[rgba(196,30,58,0.04)] transition-colors flex items-center gap-2"
+                     style={{ color: '#5c4033' }}
+                   >
+                     <i className="fas fa-user"></i> 个人中心
+                   </button>
+                   <button
+                     onClick={() => { handlePersonalClick('messages'); setUserDropdownOpen(false); }}
+                     className="w-full text-left px-4 py-3 text-sm hover:bg-[rgba(196,30,58,0.04)] transition-colors flex items-center gap-2"
+                     style={{ color: '#5c4033' }}
+                   >
+                     <i className="fas fa-bell"></i> 消息中心
+                   </button>
+                   <div className="mx-3 border-t" style={{ borderColor: 'rgba(196, 30, 58, 0.08)' }}></div>
+                   <button
+                     onClick={() => { logout(); setUserDropdownOpen(false); }}
+                     className="w-full text-left px-4 py-3 text-sm rounded-b-xl hover:bg-[rgba(196,30,58,0.04)] transition-colors flex items-center gap-2"
+                     style={{ color: '#8b6b6b' }}
+                   >
+                     <i className="fas fa-sign-out-alt"></i> 退出登录
+                   </button>
+                 </div>
+               )}
              </div>
-             <button 
+             <button
                onClick={logout}
-               className="px-2 py-1 rounded transition-colors hover:text-[#c41e3a]"
+               className="hidden lg:inline-flex px-2 py-1 rounded transition-colors hover:text-[#c41e3a]"
                style={{ color: '#8b6b6b' }}
                title="退出登录"
              >
@@ -615,8 +691,56 @@ const App: React.FC = () => {
           </div>
         </header>
 
+        {/* Mobile Navigation Drawer */}
+        {mobileMenuOpen && (
+          <div
+            className="fixed inset-0 z-[55] bg-black/50 transition-opacity"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+        )}
+        <div
+          className={`fixed inset-y-0 left-0 z-[60] w-[280px] bg-white shadow-2xl transform transition-transform duration-300 ${
+            mobileMenuOpen ? 'translate-x-0' : '-translate-x-full pointer-events-none'
+          }`}
+        >
+          <div className="flex items-center justify-between p-4 border-b" style={{ borderColor: 'rgba(196, 30, 58, 0.1)', height: '64px' }}>
+            <span className="text-lg font-bold" style={{ color: '#2d1810', fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}>菜单</span>
+            <button
+              onClick={() => setMobileMenuOpen(false)}
+              className="w-10 h-10 flex items-center justify-center rounded-lg hover:bg-[rgba(196,30,58,0.04)] transition-colors"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" style={{ color: '#5c4033' }} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+          <nav className="flex flex-col py-2">
+            {[
+              { tab: 'course-learning' as Tab, icon: 'fa-book-reader', label: '课程学习' },
+              { tab: 'exam-center' as Tab, icon: 'fa-clipboard-check', label: '考试中心' },
+              { tab: 'communication' as Tab, icon: 'fa-comments', label: '交流中心' },
+              { tab: 'growth' as Tab, icon: 'fa-trophy', label: '成长中心' },
+              { tab: 'admin' as Tab, icon: 'fa-cogs', label: '管理中心' },
+            ].map(item => (
+              <button
+                key={item.tab}
+                onClick={() => {
+                  setCurrentTab(item.tab);
+                  setMobileMenuOpen(false);
+                  refreshData();
+                }}
+                className={`flex items-center gap-4 px-6 py-4 text-sm font-medium transition-colors text-left ${currentTab === item.tab ? 'bg-[rgba(196,30,58,0.04)]' : 'hover:bg-gray-50'}`}
+                style={currentTab === item.tab ? { color: '#c41e3a', borderLeft: '4px solid #c41e3a' } : { color: '#5c4033', borderLeft: '4px solid transparent' }}
+              >
+                <i className={`fas ${item.icon} w-5 text-center`}></i>
+                {item.label}
+              </button>
+            ))}
+          </nav>
+        </div>
+
         {/* Main Content Area */}
-        <main className="flex-1 p-6 overflow-auto max-w-[1920px] mx-auto w-full">
+        <main className="flex-1 p-3 sm:p-4 md:p-6 overflow-auto max-w-[1920px] mx-auto w-full">
           <div className="h-full w-full">
               {renderContent()}
           </div>

@@ -18,8 +18,9 @@ class SiteDataDashboardService {
   async getDashboardOverview() {
     const now = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    // 自然周口径：本周一 00:00:00（周日为 0，周一为 1）
     const weekAgo = new Date(today);
-    weekAgo.setDate(weekAgo.getDate() - 7);
+    weekAgo.setDate(today.getDate() - ((today.getDay() + 6) % 7));
     const monthAgo = new Date(today);
     monthAgo.setMonth(monthAgo.getMonth() - 1);
 

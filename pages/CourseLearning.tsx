@@ -1729,17 +1729,17 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
           )}
 
           {/* Header */}
-          <div className="mb-6 flex items-center justify-between gap-4">
+          <div className="mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
              <div className="flex items-center gap-4">
                <button
                  onClick={handleBack}
-                 className="w-10 h-10 rounded-full flex items-center justify-center transition-all hover:shadow-md"
+                 className="w-10 h-10 rounded-full flex items-center justify-center transition-all hover:shadow-md flex-shrink-0"
                  style={{ backgroundColor: '#ffffff', color: '#5c4033', boxShadow: '0 2px 8px rgba(196, 30, 58, 0.06)' }}
                >
                  <i className="fas fa-arrow-left"></i>
                </button>
-               <div>
-                  <h1 className="text-2xl font-bold flex items-center gap-2" style={{ color: '#2d1810' }}>
+               <div className="min-w-0">
+                  <h1 className="text-xl md:text-2xl font-bold flex items-center gap-2" style={{ color: '#2d1810' }}>
                       {selectedCourse.type === 'document' && <i className="fas fa-file-pdf" style={{ color: '#c41e3a' }}></i>}
                       {selectedCourse.title}
                   </h1>
@@ -1757,14 +1757,14 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                       ))}
                     </div>
                   )}
-                  <div className="flex items-center gap-3 text-sm mt-2 flex-wrap" style={{ color: '#8b6b6b' }}>
-                     <span className="px-2 py-0.5 rounded text-xs" style={{ backgroundColor: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a' }}>{selectedCourse.department || 'General'}</span>
-                     <span><i className="far fa-user mr-1"></i> {selectedCourse.author}</span>
-                     <span>
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-sm mt-2" style={{ color: '#8b6b6b' }}>
+                     <span className="px-2 py-0.5 rounded text-xs whitespace-nowrap" style={{ backgroundColor: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a' }}>{selectedCourse.department || 'General'}</span>
+                     <span className="whitespace-nowrap"><i className="far fa-user mr-1"></i> {selectedCourse.author}</span>
+                     <span className="whitespace-nowrap">
                         {selectedCourse.type === 'video' ? <i className="far fa-clock mr-1"></i> : <i className="far fa-file-alt mr-1"></i>}
                         {selectedCourse.duration} 分钟
                      </span>
-                     <span><i className="far fa-calendar-alt mr-1"></i> 发布时间：{new Date(selectedCourse.createdAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                     <span className="whitespace-nowrap"><i className="far fa-calendar-alt mr-1"></i> 发布时间：{new Date(selectedCourse.createdAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
                   </div>
                </div>
              </div>
@@ -1809,7 +1809,7 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                     showNotification(error.message || '下载失败，请重试', 'error');
                   }
                 }}
-                className="px-4 py-2 text-white rounded-lg font-medium transition-all flex items-center gap-2 hover:shadow-lg"
+                className="px-4 py-2 text-white rounded-lg font-medium transition-all flex items-center gap-2 hover:shadow-lg w-full md:w-auto justify-center"
                 style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)', boxShadow: '0 4px 15px rgba(196, 30, 58, 0.3)' }}
               >
                 <i className="fas fa-download"></i>
@@ -1883,8 +1883,8 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                                       ) ? 'fa-video' : 'fa-file-alt'} ${currentResourceIndex === index ? 'text-white' : ''}`}
                           style={currentResourceIndex !== index ? { color: '#c41e3a' } : {}}
                        ></i>
-                       <span className="text-sm font-medium">{file.originalName}</span>
-                       <span className="text-xs opacity-80">({(file.size / 1024 / 1024).toFixed(1)} MB)</span>
+                       <span className="text-sm font-medium truncate max-w-[120px] sm:max-w-[200px]">{file.originalName}</span>
+                       <span className="text-xs opacity-80 whitespace-nowrap flex-shrink-0">({(file.size / 1024 / 1024).toFixed(1)} MB)</span>
                      </button>
                    ))}
                  </div>
@@ -1976,7 +1976,7 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                      <h3 className="text-lg font-bold flex-1" style={{ color: '#2d1810' }}>课程介绍</h3>
 
                      {/* 下载状态标签 */}
-                     <div className="flex items-center gap-2">
+                     <div className="flex flex-wrap items-center gap-2">
                         {selectedCourse.isDownloadable ? (
                           <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-medium" style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', color: '#16a34a' }}>
                             <i className="fas fa-check-circle" style={{ color: '#16a34a' }}></i>
@@ -2050,7 +2050,7 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                     )}
 
                    <form onSubmit={handleSubmitComment}>
-                     <div className="flex gap-3">
+                     <div className="flex flex-col sm:flex-row gap-3">
                        <div className="flex-1">
                          <textarea
                            className="w-full p-3 border-2 rounded-lg resize-none text-sm transition-all focus:outline-none"
@@ -2184,11 +2184,11 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
 
                        {/* 分页控件 */}
                        {commentTotalPages > 1 && (
-                         <div className="flex items-center justify-between mt-4 pt-4" style={{ borderTop: '1px solid rgba(196, 30, 58, 0.05)' }}>
-                           <div className="text-sm" style={{ color: '#8b6b6b' }}>
+                         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-4 pt-4" style={{ borderTop: '1px solid rgba(196, 30, 58, 0.05)' }}>
+                           <div className="text-sm whitespace-nowrap" style={{ color: '#8b6b6b' }}>
                              共 <span className="font-medium" style={{ color: '#2d1810' }}>{commentTotalCount}</span> 条评论
                            </div>
-                           <div className="flex items-center gap-2">
+                           <div className="flex items-center gap-2 overflow-x-auto min-w-0" style={{ scrollbarWidth: 'none' }}>
                              <button
                                onClick={() => handleCommentPageChange(commentPage - 1)}
                                disabled={commentPage === 1}
@@ -2256,8 +2256,8 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
           </div>
 
           {/* Filtering and Sorting Toolbar */}
-          <div className="bg-white p-4 rounded-xl mb-6 flex flex-wrap gap-4 items-center justify-between" style={{ boxShadow: '0 2px 8px rgba(196, 30, 58, 0.06)', border: '1px solid rgba(196, 30, 58, 0.05)' }}>
-             <div className="flex flex-wrap gap-4 items-center">
+          <div className="bg-white p-4 rounded-xl mb-6 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between" style={{ boxShadow: '0 2px 8px rgba(196, 30, 58, 0.06)', border: '1px solid rgba(196, 30, 58, 0.05)' }}>
+             <div className="flex flex-wrap gap-3 items-center w-full sm:w-auto">
                 {/* Search */}
                 <div className="relative">
                   <i className="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-xs" style={{ color: '#8b6b6b' }}></i>
@@ -2266,7 +2266,7 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                     placeholder="搜索课程..." 
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    className="pl-8 pr-4 py-2 border-2 border-transparent rounded-full text-sm w-48 lg:w-64 outline-none transition-all" 
+                    className="pl-8 pr-4 py-2 border-2 border-transparent rounded-full text-sm w-full sm:w-48 lg:w-64 outline-none transition-all" 
                     style={{ backgroundColor: '#fdf8f8', color: '#2d1810' }}
                     onFocus={(e) => e.target.style.borderColor = '#e85d75'}
                     onBlur={(e) => e.target.style.borderColor = 'transparent'}
@@ -2369,68 +2369,131 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                     className="bg-white rounded-2xl hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer overflow-hidden group"
                     style={{ boxShadow: '0 2px 8px rgba(196, 30, 58, 0.06)', border: '1px solid rgba(196, 30, 58, 0.05)' }}
                   >
-                    <div className="relative aspect-video overflow-hidden" style={{ backgroundColor: '#f5eded' }}>
-                      <img src={courseThumbnail} alt={course.title} className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500" />
+                    {/* PC端卡片 - 原始结构 */}
+                    <div className="hidden md:block">
+                      <div className="relative aspect-video overflow-hidden" style={{ backgroundColor: '#f5eded' }}>
+                        <img src={courseThumbnail} alt={course.title} className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500" />
 
-                      <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors"></div>
+                        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors"></div>
 
-                      {/* 置顶标识 */}
-                      {(course as any).isPinned && (
-                        <div className="absolute top-2 left-2 text-white text-[10px] px-2 py-0.5 rounded-full font-medium flex items-center gap-1 shadow-md" style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}>
-                          <i className="fas fa-thumbtack text-[8px]"></i>
-                          置顶
-                        </div>
-                      )}
-
-                      {course.type === 'video' && (
-                          <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-12 h-12 bg-white/90 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-300 scale-50 group-hover:scale-100 shadow-lg backdrop-blur-sm">
-                              <i className="fas fa-play ml-1" style={{ color: '#c41e3a' }}></i>
-                          </div>
-                      )}
-                      
-                      <div className="absolute bottom-2 right-2 bg-black/60 backdrop-blur-md text-white text-[10px] px-2 py-0.5 rounded-full font-medium">
-                        {course.duration} 分钟
-                      </div>
-                    </div>
-                    <div className="p-5">
-                      <div className="mb-2">
-                        <h3 className="font-bold line-clamp-2 text-sm leading-snug transition-colors flex gap-2" style={{ color: '#2d1810' }}>
-                            {course.title}
-                        </h3>
-                        {/* Course Tags */}
-                        {course.tags && course.tags.length > 0 && (
-                          <div className="mt-2">
-                            <CourseTagsDisplay
-                              tags={course.tags}
-                              maxDisplay={3}
-                              onTagClick={(tag) => {
-                                if (!selectedTags.find(t => t.id === tag.id)) {
-                                  setSelectedTags([...selectedTags, tag]);
-                                  setShowTagFilter(true);
-                                }
-                              }}
-                            />
+                        {/* 置顶标识 */}
+                        {(course as any).isPinned && (
+                          <div className="absolute top-2 left-2 text-white text-[10px] px-2 py-0.5 rounded-full font-medium flex items-center gap-1 shadow-md" style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}>
+                            <i className="fas fa-thumbtack text-[8px]"></i>
+                            置顶
                           </div>
                         )}
+
+                        {course.type === 'video' && (
+                            <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-12 h-12 bg-white/90 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-300 scale-50 group-hover:scale-100 shadow-lg backdrop-blur-sm">
+                                <i className="fas fa-play ml-1" style={{ color: '#c41e3a' }}></i>
+                            </div>
+                        )}
+
+                        <div className="absolute bottom-2 right-2 bg-black/60 backdrop-blur-md text-white text-[10px] px-2 py-0.5 rounded-full font-medium">
+                          {course.duration} 分钟
+                        </div>
                       </div>
-                      <div className="mb-4">
-                        <div className="flex justify-between items-center mb-3">
-                          <div className="flex items-center gap-3">
-                            <p className="text-xs flex items-center gap-1" style={{ color: '#8b6b6b' }}>
-                              <i className="far fa-user-circle"></i> {course.author}
-                            </p>
-                            <p className="text-xs flex items-center gap-1" style={{ color: '#8b6b6b' }}>
-                              <i className="far fa-calendar-alt"></i> 发布时间：{new Date(course.createdAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
-                            </p>
-                          </div>
-                          {course.department && (
-                            <span className="text-[10px] px-2 py-1 rounded-md font-medium" style={{ backgroundColor: '#f5eded', color: '#5c4033' }}>{course.department}</span>
+                      <div className="p-5">
+                        <div className="mb-2">
+                          <h3 className="font-bold line-clamp-2 text-sm leading-snug transition-colors flex gap-2" style={{ color: '#2d1810' }}>
+                              {course.title}
+                          </h3>
+                          {/* Course Tags */}
+                          {course.tags && course.tags.length > 0 && (
+                            <div className="mt-2">
+                              <CourseTagsDisplay
+                                tags={course.tags}
+                                maxDisplay={3}
+                                onTagClick={(tag) => {
+                                  if (!selectedTags.find(t => t.id === tag.id)) {
+                                    setSelectedTags([...selectedTags, tag]);
+                                    setShowTagFilter(true);
+                                  }
+                                }}
+                              />
+                            </div>
                           )}
                         </div>
-                        
-                        {/* 下载状态、到期时间和学习状态标签 */}
-                        <div className="flex flex-wrap gap-2">
-                          {/* Learning status label */}
+                        <div className="mb-4">
+                          <div className="flex justify-between items-center mb-3">
+                            <div className="flex items-center gap-3">
+                              <p className="text-xs flex items-center gap-1" style={{ color: '#8b6b6b' }}>
+                                <i className="far fa-user-circle"></i> {course.author}
+                              </p>
+                              <p className="text-xs flex items-center gap-1" style={{ color: '#8b6b6b' }}>
+                                <i className="far fa-calendar-alt"></i> 发布时间：{new Date(course.createdAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                              </p>
+                            </div>
+                            {course.department && (
+                              <span className="text-[10px] px-2 py-1 rounded-md font-medium" style={{ backgroundColor: '#f5eded', color: '#5c4033' }}>{course.department}</span>
+                            )}
+                          </div>
+
+                          {/* 下载状态、到期时间和学习状态标签 */}
+                          <div className="flex flex-wrap gap-2">
+                            {/* Learning status label */}
+                            {allCourseProgress[course.id]?.status === 'completed' ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium" style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', color: '#16a34a' }}>
+                                <i className="fas fa-check-circle text-[10px]" style={{ color: '#16a34a' }}></i>
+                                已完成
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium" style={{ backgroundColor: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a' }}>
+                                <i className="fas fa-clock text-[10px]" style={{ color: '#c41e3a' }}></i>
+                                待学习
+                              </span>
+                            )}
+
+                            {/* Exam association label */}
+                            {hasExam(course.id) && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium" style={{ backgroundColor: 'rgba(99, 102, 241, 0.1)', color: '#6366f1' }}>
+                                <i className="fas fa-clipboard-check text-[10px]" style={{ color: '#6366f1' }}></i>
+                                已关联考试
+                              </span>
+                            )}
+
+                            {course.isDownloadable && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium" style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', color: '#16a34a' }}>
+                                <i className="fas fa-check-circle text-[10px]" style={{ color: '#16a34a' }}></i>
+                                可下载
+                              </span>
+                            )}
+
+                            {course.expiryDate && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium" style={{ backgroundColor: 'rgba(245, 158, 11, 0.1)', color: '#d97706' }}>
+                                <i className="far fa-calendar-times text-[10px]" style={{ color: '#d97706' }}></i>
+                                到期: {new Date(course.expiryDate).toLocaleDateString('zh-CN')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex justify-end pt-3" style={{ borderTop: '1px solid #fdf8f8' }}>
+                          <span className="text-xs group-hover:translate-x-1 transition-transform" style={{ color: '#8b6b6b' }}>
+                              详情 <i className="fas fa-chevron-right text-[10px]"></i>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 移动端卡片 - 长条卡片 */}
+                    <div className="md:hidden flex flex-row">
+                      <div className="relative w-24 h-24 flex-shrink-0 overflow-hidden" style={{ backgroundColor: '#f5eded' }}>
+                        <img src={courseThumbnail} alt={course.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                      </div>
+                      <div className="flex-1 min-w-0 p-3 flex flex-col justify-center">
+                        <h3 className="font-bold line-clamp-1 text-sm leading-tight" style={{ color: '#2d1810' }}>
+                          {course.title}
+                        </h3>
+                        <div className="flex items-center gap-1.5 text-xs mt-1" style={{ color: '#8b6b6b' }}>
+                          <span className="truncate max-w-[60px]">{course.author}</span>
+                          <span className="flex-shrink-0">·</span>
+                          <span className="truncate max-w-[60px]">{course.department || 'General'}</span>
+                          <span className="flex-shrink-0">·</span>
+                          <span className="flex-shrink-0">{course.duration}分钟</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1 mt-1.5">
                           {allCourseProgress[course.id]?.status === 'completed' ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium" style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', color: '#16a34a' }}>
                               <i className="fas fa-check-circle text-[10px]" style={{ color: '#16a34a' }}></i>
@@ -2442,35 +2505,13 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                               待学习
                             </span>
                           )}
-                          
-                          {/* Exam association label */}
                           {hasExam(course.id) && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium" style={{ backgroundColor: 'rgba(99, 102, 241, 0.1)', color: '#6366f1' }}>
                               <i className="fas fa-clipboard-check text-[10px]" style={{ color: '#6366f1' }}></i>
                               已关联考试
                             </span>
                           )}
-                          
-                          {course.isDownloadable && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium" style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', color: '#16a34a' }}>
-                              <i className="fas fa-check-circle text-[10px]" style={{ color: '#16a34a' }}></i>
-                              可下载
-                            </span>
-                          )}
-                          
-                          {course.expiryDate && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium" style={{ backgroundColor: 'rgba(245, 158, 11, 0.1)', color: '#d97706' }}>
-                              <i className="far fa-calendar-times text-[10px]" style={{ color: '#d97706' }}></i>
-                              到期: {new Date(course.expiryDate).toLocaleDateString('zh-CN')}
-                            </span>
-                          )}
                         </div>
-                      </div>
-                      
-                      <div className="flex justify-end pt-3" style={{ borderTop: '1px solid #fdf8f8' }}>
-                        <span className="text-xs group-hover:translate-x-1 transition-transform" style={{ color: '#8b6b6b' }}>
-                            详情 <i className="fas fa-chevron-right text-[10px]"></i>
-                        </span>
                       </div>
                     </div>
                   </div>
@@ -2479,11 +2520,11 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
               
               {/* Pagination */}
               {totalPages > 1 && (
-                <div className="flex items-center justify-between mt-8 bg-white p-4 rounded-xl" style={{ boxShadow: '0 2px 8px rgba(196, 30, 58, 0.06)', border: '1px solid rgba(196, 30, 58, 0.05)' }}>
-                  <div className="text-sm" style={{ color: '#5c4033' }}>
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mt-8 bg-white p-4 rounded-xl" style={{ boxShadow: '0 2px 8px rgba(196, 30, 58, 0.06)', border: '1px solid rgba(196, 30, 58, 0.05)' }}>
+                  <div className="text-sm whitespace-nowrap" style={{ color: '#5c4033' }}>
                     共 <span className="font-semibold" style={{ color: '#c41e3a' }}>{totalCourses}</span> 门课程，第 <span className="font-semibold" style={{ color: '#c41e3a' }}>{currentPage}</span> 页，共 <span className="font-semibold" style={{ color: '#c41e3a' }}>{totalPages}</span> 页
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 overflow-x-auto min-w-0" style={{ scrollbarWidth: 'none' }}>
                     {/* Previous Page Button */}
                     <button 
                       onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
@@ -2495,17 +2536,29 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                     </button>
                     
                     {/* Page Numbers */}
-                    <div className="flex items-center gap-1">
-                      {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-                        <button
-                          key={page}
-                          onClick={() => setCurrentPage(page)}
-                          className={`w-10 h-10 rounded-full flex items-center justify-center text-sm transition-all ${currentPage === page ? 'text-white shadow-sm' : ''}`}
-                          style={currentPage === page ? { background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' } : { color: '#5c4033', backgroundColor: '#fdf8f8' }}
-                        >
-                          {page}
-                        </button>
-                      ))}
+                    <div className="flex items-center gap-1 overflow-x-auto min-w-0" style={{ scrollbarWidth: 'none' }}>
+                      {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                        let pageNum;
+                        if (totalPages <= 5) {
+                          pageNum = i + 1;
+                        } else if (currentPage <= 3) {
+                          pageNum = i + 1;
+                        } else if (currentPage >= totalPages - 2) {
+                          pageNum = totalPages - 4 + i;
+                        } else {
+                          pageNum = currentPage - 2 + i;
+                        }
+                        return (
+                          <button
+                            key={pageNum}
+                            onClick={() => setCurrentPage(pageNum)}
+                            className={`w-10 h-10 rounded-full flex items-center justify-center text-sm transition-all flex-shrink-0 ${currentPage === pageNum ? 'text-white shadow-sm' : ''}`}
+                            style={currentPage === pageNum ? { background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' } : { color: '#5c4033', backgroundColor: '#fdf8f8' }}
+                          >
+                            {pageNum}
+                          </button>
+                        );
+                      })}
                     </div>
                     
                     {/* Next Page Button */}

@@ -34,6 +34,9 @@ const storage = multer.diskStorage({
       // 将文件存入 uploads/courses/{courseId} 目录
       // 这与前端请求的 URL 结构 /uploads/courses/{courseId}/filename 保持一致
       destDir = path.resolve(uploadDir, 'courses', courseId);
+    } else if (resourceType === 'exam_paper') {
+      // Exam paper PDF uploads go to exam-papers folder
+      destDir = path.resolve(uploadDir, 'exam-papers');
     } else if (taskId) {
       // Course task files go to dedicated task folders
       // This is for course files uploaded through task cards

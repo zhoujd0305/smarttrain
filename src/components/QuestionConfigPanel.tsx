@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 
 interface QuestionType {
-  type: 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_in_the_blank';
+  type: 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_in_the_blank_single' | 'fill_in_the_blank_multi';
   label: string;
   selected: boolean;
   count: number;

@@ -8,6 +8,7 @@ import NotificationService from '../services/NotificationService';
 import NotificationDedupService from '../services/NotificationDedupService';
 import OASyncService from '../services/OASyncService';
 import { OA_CONFIG } from '../config/oaConfig';
+import PointService from '../services/PointService';
 import { createSystemLog } from '../utils/systemLog';
 
 // Cron job to check and update expired courses
@@ -71,64 +72,83 @@ export const setupCronJobs = () => {
   const checkZeroRemainingSessions = new CronJob('0 30 * * * *', async () => {
     console.log('Running zero remaining time sessions check...');
     try {
-      // Use raw SQL with RETURNING to get updated session details for logging
-      const updatedSessions: any[] = await sequelize.query(`
-        UPDATE course_sessions
-        SET status = 'completed', end_time = NOW(), updated_at = NOW()
-        WHERE remaining_time = 0 AND status != 'completed'
-        RETURNING id, course_id, user_id, end_time
-      `, { type: QueryTypes.SELECT });
+      const sessions = await CourseSession.findAll({
+        where: {
+          remainingTime: 0,
+          status: { [Op.ne]: 'completed' }
+        },
+        include: [{ model: Course, as: 'course', attributes: ['id', 'title', 'duration'] }]
+      });
 
-      if (updatedSessions.length > 0) {
-        // Update existing course_progress records
-        await sequelize.query(`
-          UPDATE course_progress cp
-          SET status = 'completed',
-              progress = 100,
-              completed_at = NOW(),
-              updated_at = NOW()
-          FROM course_sessions s
-          WHERE s.remaining_time = 0
-            AND s.status = 'completed'
-            AND cp.course_id = s.course_id
-            AND cp.user_id = s.user_id
-            AND cp.status != 'completed'
-        `);
-        // Insert missing course_progress records for sessions without progress
-        await sequelize.query(`
-          INSERT INTO course_progress (id, course_id, user_id, progress, status, last_milestone, completed_at, created_at, updated_at)
-          SELECT gen_random_uuid(), s.course_id, s.user_id, 100, 'completed', 100, s.end_time, NOW(), NOW()
-          FROM course_sessions s
-          LEFT JOIN course_progress cp ON s.course_id = cp.course_id AND s.user_id = cp.user_id
-          WHERE s.remaining_time = 0
-            AND s.status = 'completed'
-            AND s.end_time >= NOW() - INTERVAL '1 hour'
-            AND cp.id IS NULL
-        `);
+      let completedCount = 0;
+      let pointsAwardedCount = 0;
 
-        // Log each auto-completed session
-        for (const row of updatedSessions) {
-          try {
-            await createSystemLog({
-              userId: row.user_id,
-              operationType: 'COURSE_COMPLETE',
-              operationDesc: '课程自动完成（定时任务扫描：剩余时间为0）',
-              targetId: row.course_id,
-              targetType: 'COURSE',
-              newValue: {
-                sessionId: row.id,
-                remainingTime: 0,
-                completionMethod: 'auto_cron_checkZeroRemainingSessions'
-              },
-              status: 'SUCCESS'
+      for (const session of sessions) {
+        try {
+          const course = (session as any).course;
+          const requiredSeconds = (course?.duration || 0) * 60;
+          const now = new Date();
+
+          await session.update({
+            status: 'completed',
+            endTime: now,
+            remainingTime: 0,
+            duration: requiredSeconds
+          });
+
+          const [progressRecord] = await CourseProgress.findOrCreate({
+            where: { courseId: session.courseId, userId: session.userId },
+            defaults: { progress: 0, status: 'in_progress', lastMilestone: 0 }
+          });
+
+          const wasFirstCompletion = progressRecord.status !== 'completed';
+          if (wasFirstCompletion) {
+            await progressRecord.update({
+              progress: 100,
+              status: 'completed',
+              lastMilestone: 100,
+              completedAt: now
             });
-          } catch (logError) {
-            console.error('Failed to create completion log for cron job:', logError);
           }
-        }
 
-        console.log(`Auto-completed ${updatedSessions.length} sessions with zero remaining time`);
+          await createSystemLog({
+            userId: session.userId,
+            operationType: 'COURSE_COMPLETE',
+            operationDesc: '课程自动完成（定时任务扫描：剩余时间为0）',
+            targetId: session.courseId,
+            targetType: 'COURSE',
+            newValue: {
+              sessionId: session.id,
+              remainingTime: 0,
+              completionMethod: 'auto_cron_checkZeroRemainingSessions'
+            },
+            status: 'SUCCESS'
+          });
+
+          if (wasFirstCompletion) {
+            try {
+              const result = await PointService.earnPointsForCourseCompletion(
+                session.userId,
+                session.courseId,
+                course?.title || '未知课程'
+              );
+              if (result.success) {
+                pointsAwardedCount++;
+              } else if (result.error) {
+                console.error(`[cron] Points not awarded for session ${session.id}: ${result.error}`);
+              }
+            } catch (pointError: any) {
+              console.error(`[cron] Failed to award points for session ${session.id}:`, pointError.message || pointError);
+            }
+          }
+
+          completedCount++;
+        } catch (innerError: any) {
+          console.error(`[cron] Failed to process session ${session.id}:`, innerError.message || innerError);
+        }
       }
+
+      console.log(`Auto-completed ${completedCount} sessions with zero remaining time, awarded points for ${pointsAwardedCount} sessions`);
     } catch (error) {
       console.error('Error checking zero remaining time sessions:', error);
     }

@@ -6,6 +6,7 @@ import Question from '../models/Question';
 import llmService from '../services/LLMService';
 import knowledgeStackService from '../services/KnowledgeStackService';
 import { logDataModification } from '../utils/systemLog';
+import { toBackendType, toFrontendType } from '../utils/questionTypeMapping';
 
 interface AuthRequest extends Request {
   user?: any;
@@ -94,34 +95,23 @@ export class QuestionBankController {
           const bankData = bank.toJSON();
           
           // 统计不同类型题目的数量
-          const singleCount = await Question.count({
-            where: { 
-              questionBankId: bank.id, 
-              questionType: 'single' 
-            }
-          });
-          
-          const judgmentCount = await Question.count({
-            where: { 
-              questionBankId: bank.id, 
-              questionType: 'judgment' 
-            }
-          });
-          
-          const fillCount = await Question.count({
-            where: { 
-              questionBankId: bank.id, 
-              questionType: 'fill' 
-            }
-          });
-          
+          const [singleCount, multipleCount, judgmentCount, fillCount, fillMultiCount] = await Promise.all([
+            Question.count({ where: { questionBankId: bank.id, questionType: 'single' } }),
+            Question.count({ where: { questionBankId: bank.id, questionType: 'multiple' } }),
+            Question.count({ where: { questionBankId: bank.id, questionType: 'judgment' } }),
+            Question.count({ where: { questionBankId: bank.id, questionType: 'fill' } }),
+            Question.count({ where: { questionBankId: bank.id, questionType: 'fill_multi' } }),
+          ]);
+
           return {
             ...bankData,
             questionStats: {
               single: singleCount,
+              multiple: multipleCount,
               judgment: judgmentCount,
               fill: fillCount,
-              total: singleCount + judgmentCount + fillCount
+              fill_multi: fillMultiCount,
+              total: singleCount + multipleCount + judgmentCount + fillCount + fillMultiCount
             }
           };
         })
@@ -160,40 +150,29 @@ export class QuestionBankController {
       }
       
       // 统计不同类型题目的数量
-      const singleCount = await Question.count({
-        where: { 
-          questionBankId: id, 
-          questionType: 'single' 
-        }
-      });
-      
-      const judgmentCount = await Question.count({
-        where: { 
-          questionBankId: id, 
-          questionType: 'judgment' 
-        }
-      });
-      
-      const fillCount = await Question.count({
-        where: { 
-          questionBankId: id, 
-          questionType: 'fill' 
-        }
-      });
-      
+      const [singleCount, multipleCount, judgmentCount, fillCount, fillMultiCount] = await Promise.all([
+        Question.count({ where: { questionBankId: id, questionType: 'single' } }),
+        Question.count({ where: { questionBankId: id, questionType: 'multiple' } }),
+        Question.count({ where: { questionBankId: id, questionType: 'judgment' } }),
+        Question.count({ where: { questionBankId: id, questionType: 'fill' } }),
+        Question.count({ where: { questionBankId: id, questionType: 'fill_multi' } }),
+      ]);
+
       const bankData = questionBank.toJSON();
-      
-      res.status(200).json({ 
-        message: 'Question bank retrieved successfully', 
+
+      res.status(200).json({
+        message: 'Question bank retrieved successfully',
         questionBank: {
           ...bankData,
           questionStats: {
             single: singleCount,
+            multiple: multipleCount,
             judgment: judgmentCount,
             fill: fillCount,
-            total: singleCount + judgmentCount + fillCount
+            fill_multi: fillMultiCount,
+            total: singleCount + multipleCount + judgmentCount + fillCount + fillMultiCount
           }
-        } 
+        }
       });
     } catch (error: any) {
       res.status(500).json({ message: 'Failed to get question bank', error: error.message });
@@ -283,11 +262,18 @@ export class QuestionBankController {
       // 查询条件
       const whereClause: any = { questionBankId: id };
       if (questionType) {
-        // 将前端类型映射到数据库类型
+        // 将前端类型映射到数据库类型（支持前后端两种命名风格）
         const typeMap: Record<string, string> = {
           'single': 'single',
+          'single_choice': 'single',
           'judgment': 'judgment',
-          'fill': 'fill'
+          'true_false': 'judgment',
+          'fill': 'fill',
+          'fill_in_the_blank_single': 'fill',
+          'multiple': 'multiple',
+          'multiple_choice': 'multiple',
+          'fill_multi': 'fill_multi',
+          'fill_in_the_blank_multi': 'fill_multi'
         };
         whereClause.questionType = typeMap[questionType as string] || questionType;
       }
@@ -304,11 +290,7 @@ export class QuestionBankController {
         return {
           id: questionData.id,
           text: questionData.questionContent,
-          type: questionData.questionType === 'single' ? 'single_choice' : 
-                questionData.questionType === 'multiple' ? 'multiple_choice' :
-                questionData.questionType === 'judgment' ? 'true_false' : 
-                questionData.questionType === 'fill' ? 'fill_in_the_blank' : 
-                questionData.questionType,
+          type: toFrontendType(questionData.questionType),
           options: questionData.options || [],
           correctAnswer: questionData.correctAnswer,
           score: questionData.score,
@@ -316,8 +298,8 @@ export class QuestionBankController {
           analysis: questionData.analysis
         };
       });
-      
-      res.status(200).json({ 
+
+      res.status(200).json({
         message: 'Questions retrieved successfully', 
         questions: formattedQuestions 
       });
@@ -347,9 +329,7 @@ export class QuestionBankController {
       const questionsWithBankId = questions.map((q: any) => ({
         questionBankId: bankId,
         questionContent: q.text,
-        questionType: q.type === 'single_choice' ? 'single' : 
-                      q.type === 'multiple_choice' ? 'multiple' :
-                      q.type === 'true_false' ? 'judgment' : 'fill',
+        questionType: toBackendType(q.type),
         options: q.options || [],
         correctAnswer: q.correctAnswer,
         score: q.score || 10,
@@ -443,9 +423,7 @@ export class QuestionBankController {
       const updateData: any = {};
       if (text !== undefined) updateData.questionContent = text;
       if (type !== undefined) {
-        updateData.questionType = type === 'single_choice' ? 'single' :
-                                  type === 'multiple_choice' ? 'multiple' :
-                                  type === 'true_false' ? 'judgment' : 'fill';
+        updateData.questionType = toBackendType(type);
       }
       if (options !== undefined) updateData.options = options;
       if (correctAnswer !== undefined) updateData.correctAnswer = correctAnswer;
@@ -472,9 +450,7 @@ export class QuestionBankController {
         question: {
           id: question.id,
           text: question.questionContent,
-          type: question.questionType === 'single' ? 'single_choice' :
-                question.questionType === 'multiple' ? 'multiple_choice' :
-                question.questionType === 'judgment' ? 'true_false' : 'fill_in_the_blank',
+          type: toFrontendType(question.questionType),
           options: question.options,
           correctAnswer: question.correctAnswer,
           analysis: question.analysis,
@@ -491,14 +467,16 @@ export class QuestionBankController {
   async generateQuestionsForBank(req: AuthRequest, res: Response) {
     try {
       const { bankId } = req.params;
-      const { 
+      const {
         countChoice = 0,
+        countMultipleChoice = 0,
         countTrueFalse = 0,
-        countFillInBlank = 0
+        countFillInBlank = 0,
+        countFillInBlankMulti = 0
       } = req.body;
-      
+
       // 验证参数
-      if (countChoice + countTrueFalse + countFillInBlank === 0) {
+      if (countChoice + countMultipleChoice + countTrueFalse + countFillInBlank + countFillInBlankMulti === 0) {
         return res.status(400).json({ message: 'At least one question count must be greater than 0' });
       }
       
@@ -633,38 +611,72 @@ export class QuestionBankController {
         allGeneratedQuestions.push(...singleChoiceQuestions);
       }
       
+      // 生成多选题
+      if (countMultipleChoice > 0) {
+        console.log(`  生成 ${countMultipleChoice} 道多选题...`);
+        const multipleChoicePrompt = llmService.generatePrompt(
+          [{ content: knowledgeContent }],
+          'multiple_choice',
+          countMultipleChoice
+        );
+        const multipleChoiceQuestions = await llmService.generateQuestions(
+          multipleChoicePrompt,
+          'multiple_choice',
+          countMultipleChoice
+        );
+        console.log(`  ✅ 生成 ${multipleChoiceQuestions.length} 道多选题`);
+        allGeneratedQuestions.push(...multipleChoiceQuestions);
+      }
+
       // 生成判断题
       if (countTrueFalse > 0) {
         console.log(`  生成 ${countTrueFalse} 道判断题...`);
         const trueFalsePrompt = llmService.generatePrompt(
-          [{ content: knowledgeContent }], 
-          'true_false', 
+          [{ content: knowledgeContent }],
+          'true_false',
           countTrueFalse
         );
         const trueFalseQuestions = await llmService.generateQuestions(
-          trueFalsePrompt, 
-          'true_false', 
+          trueFalsePrompt,
+          'true_false',
           countTrueFalse
         );
         console.log(`  ✅ 生成 ${trueFalseQuestions.length} 道判断题`);
         allGeneratedQuestions.push(...trueFalseQuestions);
       }
-      
-      // 生成填空题
+
+      // 生成单空填空题
       if (countFillInBlank > 0) {
-        console.log(`  生成 ${countFillInBlank} 道填空题...`);
+        console.log(`  生成 ${countFillInBlank} 道单空填空题...`);
         const fillInBlankPrompt = llmService.generatePrompt(
-          [{ content: knowledgeContent }], 
-          'fill_in_the_blank', 
+          [{ content: knowledgeContent }],
+          'fill_in_the_blank',
           countFillInBlank
         );
         const fillInBlankQuestions = await llmService.generateQuestions(
-          fillInBlankPrompt, 
-          'fill_in_the_blank', 
+          fillInBlankPrompt,
+          'fill_in_the_blank',
           countFillInBlank
         );
-        console.log(`  ✅ 生成 ${fillInBlankQuestions.length} 道填空题`);
+        console.log(`  ✅ 生成 ${fillInBlankQuestions.length} 道单空填空题`);
         allGeneratedQuestions.push(...fillInBlankQuestions);
+      }
+
+      // 生成多空填空题
+      if (countFillInBlankMulti > 0) {
+        console.log(`  生成 ${countFillInBlankMulti} 道多空填空题...`);
+        const fillInBlankMultiPrompt = llmService.generatePrompt(
+          [{ content: knowledgeContent }],
+          'fill_in_the_blank_multi',
+          countFillInBlankMulti
+        );
+        const fillInBlankMultiQuestions = await llmService.generateQuestions(
+          fillInBlankMultiPrompt,
+          'fill_in_the_blank_multi',
+          countFillInBlankMulti
+        );
+        console.log(`  ✅ 生成 ${fillInBlankMultiQuestions.length} 道多空填空题`);
+        allGeneratedQuestions.push(...fillInBlankMultiQuestions);
       }
       
       console.log(`\n=== AI智能出题完成，共生成 ${allGeneratedQuestions.length} 道题目 ===`);
@@ -717,9 +729,7 @@ export class QuestionBankController {
       const questionsToSave = questions.map((q: any) => ({
         questionBankId: bankId,
         questionContent: q.text,
-        questionType: q.type === 'single_choice' ? 'single' : 
-                      q.type === 'multiple_choice' ? 'multiple' :
-                      q.type === 'true_false' ? 'judgment' : 'fill',
+        questionType: toBackendType(q.type),
         options: q.options || [],
         correctAnswer: q.correctAnswer,
         score: q.score || 10,
@@ -758,44 +768,50 @@ export class QuestionBankController {
   async extractQuestionsFromBank(req: AuthRequest, res: Response) {
     try {
       const { bankId } = req.params;
-      const { 
+      const {
         countSingle = 0,
+        countMultiple = 0,
         countJudgment = 0,
-        countFill = 0
+        countFill = 0,
+        countFillMulti = 0
       } = req.body;
-      
+
       // 验证参数
-      if (countSingle + countJudgment + countFill === 0) {
+      if (countSingle + countMultiple + countJudgment + countFill + countFillMulti === 0) {
         return res.status(400).json({ message: 'At least one question count must be greater than 0' });
       }
-      
+
       // 查询题库
       const questionBank = await QuestionBank.findByPk(bankId);
       if (!questionBank) {
         return res.status(404).json({ message: 'Question bank not found' });
       }
-      
+
       // 统计题库中各类型题目的实际可用数量
-      const availableSingleCount = await Question.count({
-        where: { questionBankId: bankId, questionType: 'single' }
-      });
-      
-      const availableJudgmentCount = await Question.count({
-        where: { questionBankId: bankId, questionType: 'judgment' }
-      });
-      
-      const availableFillCount = await Question.count({
-        where: { questionBankId: bankId, questionType: 'fill' }
-      });
-      
+      const [
+        availableSingleCount,
+        availableMultipleCount,
+        availableJudgmentCount,
+        availableFillCount,
+        availableFillMultiCount
+      ] = await Promise.all([
+        Question.count({ where: { questionBankId: bankId, questionType: 'single' } }),
+        Question.count({ where: { questionBankId: bankId, questionType: 'multiple' } }),
+        Question.count({ where: { questionBankId: bankId, questionType: 'judgment' } }),
+        Question.count({ where: { questionBankId: bankId, questionType: 'fill' } }),
+        Question.count({ where: { questionBankId: bankId, questionType: 'fill_multi' } }),
+      ]);
+
       // 计算实际要抽取的数量（取请求数量和可用数量的较小值）
       const actualCountSingle = Math.min(countSingle, availableSingleCount);
+      const actualCountMultiple = Math.min(countMultiple, availableMultipleCount);
       const actualCountJudgment = Math.min(countJudgment, availableJudgmentCount);
       const actualCountFill = Math.min(countFill, availableFillCount);
-      
+      const actualCountFillMulti = Math.min(countFillMulti, availableFillMultiCount);
+
       // 抽取不同类型的题目
       const extractedQuestions: any[] = [];
-      
+
       // 抽取单选题
       if (actualCountSingle > 0) {
         const singleQuestions = await Question.findAll({
@@ -805,7 +821,17 @@ export class QuestionBankController {
         });
         extractedQuestions.push(...singleQuestions);
       }
-      
+
+      // 抽取多选题
+      if (actualCountMultiple > 0) {
+        const multipleQuestions = await Question.findAll({
+          where: { questionBankId: bankId, questionType: 'multiple' },
+          order: [fn('RANDOM')],
+          limit: actualCountMultiple
+        });
+        extractedQuestions.push(...multipleQuestions);
+      }
+
       // 抽取判断题
       if (actualCountJudgment > 0) {
         const judgmentQuestions = await Question.findAll({
@@ -815,8 +841,8 @@ export class QuestionBankController {
         });
         extractedQuestions.push(...judgmentQuestions);
       }
-      
-      // 抽取填空题
+
+      // 抽取单空填空题
       if (actualCountFill > 0) {
         const fillQuestions = await Question.findAll({
           where: { questionBankId: bankId, questionType: 'fill' },
@@ -825,17 +851,24 @@ export class QuestionBankController {
         });
         extractedQuestions.push(...fillQuestions);
       }
-      
+
+      // 抽取多空填空题
+      if (actualCountFillMulti > 0) {
+        const fillMultiQuestions = await Question.findAll({
+          where: { questionBankId: bankId, questionType: 'fill_multi' },
+          order: [fn('RANDOM')],
+          limit: actualCountFillMulti
+        });
+        extractedQuestions.push(...fillMultiQuestions);
+      }
+
       // 格式化题目
       const formattedQuestions = extractedQuestions.map(question => {
         const questionData = question.toJSON();
         return {
           id: questionData.id,
           text: questionData.questionContent,
-          type: questionData.questionType === 'single' ? 'single_choice' : 
-                questionData.questionType === 'judgment' ? 'true_false' : 
-                questionData.questionType === 'fill' ? 'fill_in_the_blank' : 
-                questionData.questionType,
+          type: toFrontendType(questionData.questionType),
           options: questionData.options || [],
           correctAnswer: questionData.correctAnswer,
           score: questionData.score,
@@ -843,19 +876,23 @@ export class QuestionBankController {
           analysis: questionData.analysis
         };
       });
-      
-      res.status(200).json({ 
+
+      res.status(200).json({
         message: 'Questions extracted successfully', 
         questions: formattedQuestions,
         extractedCounts: {
           single: extractedQuestions.filter(q => q.questionType === 'single').length,
+          multiple: extractedQuestions.filter(q => q.questionType === 'multiple').length,
           judgment: extractedQuestions.filter(q => q.questionType === 'judgment').length,
-          fill: extractedQuestions.filter(q => q.questionType === 'fill').length
+          fill: extractedQuestions.filter(q => q.questionType === 'fill').length,
+          fill_multi: extractedQuestions.filter(q => q.questionType === 'fill_multi').length
         },
         availableCounts: {
           single: availableSingleCount,
+          multiple: availableMultipleCount,
           judgment: availableJudgmentCount,
-          fill: availableFillCount
+          fill: availableFillCount,
+          fill_multi: availableFillMultiCount
         }
       });
     } catch (error: any) {

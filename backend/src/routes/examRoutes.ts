@@ -2,6 +2,7 @@ import express from 'express';
 import { ExamController } from '../controllers/ExamController';
 import { authenticateJWT, authorizeRole, checkUserFrozen } from '../middleware/auth';
 import { coreRateLimit } from '../middleware/rateLimiter';
+import upload from '../middleware/upload';
 import DocumentTask from '../models/DocumentTask';
 
 const router = express.Router();
@@ -31,6 +32,26 @@ router.post('/:id/consume-attempt', authenticateJWT, checkUserFrozen, examContro
 router.get('/:id/result', authenticateJWT, checkUserFrozen, examController.getExamResult);
 router.post('/generate', authenticateJWT, checkUserFrozen, examController.generateExam);
 router.post('/generate-by-documents', authenticateJWT, checkUserFrozen, (req, res) => examController.generateQuestionsByDocuments(req, res));
+
+// PDF upload for manual exam papers
+router.post('/upload-pdf', authenticateJWT, checkUserFrozen, authorizeRole(['ADMIN', 'ENTERPRISE_ADMIN']), upload.single('pdf'), (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ message: 'No PDF file uploaded' });
+    }
+    const filePath = req.file.path.replace(/\\/g, '/');
+    const relativePath = filePath.replace(/.*?uploads/, '/uploads');
+    res.status(200).json({
+      message: 'PDF uploaded successfully',
+      url: relativePath,
+      originalName: req.file.originalname,
+      size: req.file.size
+    });
+  } catch (error: any) {
+    console.error('Error uploading PDF:', error);
+    res.status(500).json({ message: 'Failed to upload PDF', error: error.message });
+  }
+});
 
 // Task status endpoint for document-based question generation
 router.get('/tasks/:taskId', authenticateJWT, checkUserFrozen, async (req, res) => {
@@ -73,5 +94,11 @@ router.get('/:id/participants', authenticateJWT, checkUserFrozen, authorizeRole(
 router.get('/:id/dashboard', authenticateJWT, checkUserFrozen, authorizeRole(['ADMIN', 'ENTERPRISE_ADMIN']), examController.getExamDashboard);
 router.post('/:examId/reset/:userId', authenticateJWT, checkUserFrozen, authorizeRole(['ADMIN', 'ENTERPRISE_ADMIN']), examController.resetExamAttempts);
 router.put('/:id/extend-deadline', authenticateJWT, checkUserFrozen, authorizeRole(['ADMIN', 'ENTERPRISE_ADMIN']), examController.extendExamDeadline);
+
+// Score review routes (admin only)
+router.get('/:id/pending-reviews', authenticateJWT, checkUserFrozen, authorizeRole(['ADMIN', 'ENTERPRISE_ADMIN']), examController.getPendingReviews);
+router.post('/:id/review-scores', authenticateJWT, checkUserFrozen, authorizeRole(['ADMIN', 'ENTERPRISE_ADMIN']), examController.reviewScores);
+router.post('/:id/review-all', authenticateJWT, checkUserFrozen, authorizeRole(['ADMIN', 'ENTERPRISE_ADMIN']), examController.reviewAllScores);
+router.get('/:id/reviewed-scores', authenticateJWT, checkUserFrozen, authorizeRole(['ADMIN', 'ENTERPRISE_ADMIN']), examController.getReviewedScores);
 
 export default router;

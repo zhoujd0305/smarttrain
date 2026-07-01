@@ -1,5 +1,6 @@
 import { DataTypes, Model } from 'sequelize';
 import sequelize from './index';
+import User from './User';
 
 class ExamResult extends Model {
   public id!: string;
@@ -12,6 +13,11 @@ class ExamResult extends Model {
   public durationUsed!: number;
   public attemptNumber!: number;
   public lastAttemptAt!: Date | null;
+  public reviewStatus!: 'pending' | 'approved' | 'rejected' | null;
+  public reviewedBy!: string | null;
+  public reviewedAt!: Date | null;
+  public reviewComment!: string | null;
+  public manualScore!: number | null;
   public readonly createdAt!: Date;
   public readonly updatedAt!: Date;
 }
@@ -77,6 +83,36 @@ ExamResult.init(
       allowNull: true,
       field: 'last_attempt_at'
     },
+    reviewStatus: {
+      type: DataTypes.ENUM('pending', 'approved', 'rejected'),
+      allowNull: true,
+      defaultValue: null,
+      field: 'review_status'
+    },
+    reviewedBy: {
+      type: DataTypes.UUID,
+      allowNull: true,
+      defaultValue: null,
+      field: 'reviewed_by'
+    },
+    reviewedAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+      defaultValue: null,
+      field: 'reviewed_at'
+    },
+    reviewComment: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+      defaultValue: null,
+      field: 'review_comment'
+    },
+    manualScore: {
+      type: DataTypes.FLOAT,
+      allowNull: true,
+      defaultValue: null,
+      field: 'manual_score'
+    },
     createdAt: {
       type: DataTypes.DATE,
       allowNull: true,
@@ -97,5 +133,8 @@ ExamResult.init(
     updatedAt: true  // Enable automatic updatedAt to track completion time
   }
 );
+
+// 关联关系
+ExamResult.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 
 export default ExamResult;

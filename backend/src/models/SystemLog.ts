@@ -57,6 +57,8 @@ export type OperationType =
   | 'EXAM_START'
   | 'EXAM_SUBMIT'
   | 'EXAM_GRADE'
+  | 'EXAM_REVIEW'
+  | 'EXAM_REVIEW_ALL'
   // Data modification - Questions
   | 'QUESTION_CREATE'
   | 'QUESTION_UPDATE'

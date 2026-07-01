@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 interface Question {
   id: string;
   text: string;
-  type: 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_in_the_blank';
+  type: 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_in_the_blank_single' | 'fill_in_the_blank_multi';
   options?: string[];
   correctAnswer: string;
   analysis: string;
@@ -158,12 +158,13 @@ const QuestionPreview: React.FC<QuestionPreviewProps> = ({
                         question.type === 'single_choice' ? 'bg-blue-100 text-blue-800' :
                         question.type === 'multiple_choice' ? 'bg-purple-100 text-purple-800' :
                         question.type === 'true_false' ? 'bg-green-100 text-green-800' :
-                        'bg-yellow-100 text-yellow-800'
+                        question.type === 'fill_in_the_blank_single' ? 'bg-yellow-100 text-yellow-800' :
+                        'bg-orange-100 text-orange-800'
                       }`}>
                         {question.type === 'single_choice' ? '单选题' :
                          question.type === 'multiple_choice' ? '多选题' :
                          question.type === 'true_false' ? '判断题' :
-                         '填空题'}
+                         question.type === 'fill_in_the_blank_single' ? '填空题（单空）' : '填空题（多空）'}
                       </span>
                       <span className="text-sm text-gray-500">
                         来自: {question.documentName}
@@ -195,20 +196,40 @@ const QuestionPreview: React.FC<QuestionPreviewProps> = ({
                   {/* 选项（如果有） */}
                   {question.options && question.options.length > 0 && (
                     <div className="mb-3 space-y-1">
-                      {question.options.map((option, index) => (
-                        <div key={index} className="flex items-center gap-2">
-                          <div className={`w-4 h-4 rounded flex items-center justify-center ${
-                            question.correctAnswer === option
-                              ? 'bg-green-100 border-green-500'
-                              : 'bg-gray-100 border-gray-300'
-                          } border`}>
-                            {question.correctAnswer === option && (
-                              <i className="fas fa-check text-xs text-green-600"></i>
+                      {(() => {
+                        let correctAnswers: string[] = [];
+                        if (question.type === 'multiple_choice' && question.correctAnswer) {
+                          try {
+                            const parsed = JSON.parse(question.correctAnswer);
+                            if (Array.isArray(parsed)) correctAnswers = parsed;
+                          } catch {
+                            if (question.correctAnswer.includes(',')) {
+                              correctAnswers = question.correctAnswer.split(',').map((s: string) => s.trim());
+                            } else {
+                              correctAnswers = [question.correctAnswer];
+                            }
+                          }
+                        } else {
+                          correctAnswers = [question.correctAnswer];
+                        }
+                        return question.options.map((option, index) => (
+                          <div key={index} className="flex items-center gap-2">
+                            <div className={`w-4 h-4 rounded flex items-center justify-center ${
+                              correctAnswers.includes(option)
+                                ? 'bg-green-100 border-green-500'
+                                : 'bg-gray-100 border-gray-300'
+                            } border`}>
+                              {correctAnswers.includes(option) && (
+                                <i className="fas fa-check text-xs text-green-600"></i>
+                              )}
+                            </div>
+                            <span className="text-gray-700">{option}</span>
+                            {correctAnswers.includes(option) && question.type === 'multiple_choice' && (
+                              <span className="text-xs text-green-600 font-medium ml-1">正确答案</span>
                             )}
                           </div>
-                          <span className="text-gray-700">{option}</span>
-                        </div>
-                      ))}
+                        ));
+                      })()}
                     </div>
                   )}
 
@@ -216,7 +237,28 @@ const QuestionPreview: React.FC<QuestionPreviewProps> = ({
                   <div className="mb-3">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium text-gray-700">正确答案:</span>
-                      <span className="text-sm text-green-600">{question.correctAnswer}</span>
+                      {question.type === 'multiple_choice' || question.type === 'fill_in_the_blank_multi' ? (
+                        <span className="text-sm text-green-600">
+                          {(() => {
+                            try {
+                              const parsed = JSON.parse(question.correctAnswer);
+                              if (Array.isArray(parsed)) {
+                                if (question.type === 'fill_in_the_blank_multi') {
+                                  return parsed.map((ans: string, idx: number) => (
+                                    <span key={idx} className="inline-block mr-3">
+                                      第{idx + 1}空：{ans}
+                                    </span>
+                                  ));
+                                }
+                                return parsed.join('、');
+                              }
+                            } catch {}
+                            return question.correctAnswer;
+                          })()}
+                        </span>
+                      ) : (
+                        <span className="text-sm text-green-600">{question.correctAnswer}</span>
+                      )}
                     </div>
                   </div>
 

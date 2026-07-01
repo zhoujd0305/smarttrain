@@ -24,6 +24,8 @@ import fs from 'fs';
 import path from 'path';
 import { logDataModification } from '../utils/systemLog';
 import * as XLSX from 'xlsx';
+import { checkKSSync } from '../services/ksCheckService';
+import { fixKSSync } from '../services/ksFixService';
 
 interface AuthRequest extends Request {
   user?: any;
@@ -644,12 +646,14 @@ export class CourseController {
             actualRemainingTime = Math.max(0, existingSession.remainingTime - elapsedSeconds);
             if (actualRemainingTime === 0) {
               // Auto-complete: remaining time has naturally reached zero
-              await existingSession.update({ status: 'completed', endTime: new Date(), remainingTime: 0 });
+              const requiredSeconds = (course.duration || 0) * 60;
+              await existingSession.update({ status: 'completed', endTime: new Date(), remainingTime: 0, duration: requiredSeconds });
               const [progressRecord] = await CourseProgress.findOrCreate({
                 where: { courseId: id, userId: userId },
                 defaults: { progress: 0, status: 'in_progress', lastMilestone: 0 }
               });
-              if (progressRecord.status !== 'completed') {
+              const wasFirstCompletion = progressRecord.status !== 'completed';
+              if (wasFirstCompletion) {
                 await progressRecord.update({
                   progress: 100,
                   status: 'completed',
@@ -671,6 +675,13 @@ export class CourseController {
                   },
                 }
               );
+              if (wasFirstCompletion) {
+                try {
+                  await pointService.earnPointsForCourseCompletion(userId, id, course.title);
+                } catch (pointError) {
+                  console.error('Failed to award points for auto-completed course (startLearning):', pointError);
+                }
+              }
               return res.status(200).json({
                 message: 'Session auto-completed',
                 session: {
@@ -761,10 +772,13 @@ export class CourseController {
 
       // Auto-complete if remaining time has reached zero
       if (remainingTime <= 0) {
+        const courseForLog = await Course.findByPk(id, { attributes: ['id', 'title', 'duration'] });
+        const requiredSeconds = (courseForLog?.duration || 0) * 60;
         await session.update({
           status: 'completed',
           endTime: new Date(),
-          remainingTime: 0
+          remainingTime: 0,
+          duration: requiredSeconds
         });
         const [progressRecord] = await CourseProgress.findOrCreate({
           where: { courseId: id, userId: userId },
@@ -778,7 +792,6 @@ export class CourseController {
             completedAt: new Date()
           });
         }
-        const courseForLog = await Course.findByPk(id, { attributes: ['id', 'title'] });
         await logDataModification(
           req,
           'COURSE_COMPLETE',
@@ -793,6 +806,15 @@ export class CourseController {
             },
           }
         );
+
+        if (progressRecord.status !== 'completed') {
+          try {
+            await pointService.earnPointsForCourseCompletion(userId, id, courseForLog?.title || '未知课程');
+          } catch (pointError) {
+            console.error('Failed to award points for auto-completed course (pauseSession):', pointError);
+          }
+        }
+
         return res.status(200).json({
           message: 'Session auto-completed',
           session: {
@@ -843,12 +865,15 @@ export class CourseController {
 
       // Auto-complete if remaining time has already reached zero
       if (session.remainingTime <= 0) {
-        await session.update({ status: 'completed', endTime: new Date(), remainingTime: 0 });
+        const courseForLog = await Course.findByPk(id, { attributes: ['id', 'title', 'duration'] });
+        const requiredSeconds = (courseForLog?.duration || 0) * 60;
+        await session.update({ status: 'completed', endTime: new Date(), remainingTime: 0, duration: requiredSeconds });
         const [progressRecord] = await CourseProgress.findOrCreate({
           where: { courseId: id, userId: userId },
           defaults: { progress: 0, status: 'in_progress', lastMilestone: 0 }
         });
-        if (progressRecord.status !== 'completed') {
+        const wasFirstCompletion = progressRecord.status !== 'completed';
+        if (wasFirstCompletion) {
           await progressRecord.update({
             progress: 100,
             status: 'completed',
@@ -856,7 +881,6 @@ export class CourseController {
             completedAt: new Date()
           });
         }
-        const courseForLog = await Course.findByPk(id, { attributes: ['id', 'title'] });
         await logDataModification(
           req,
           'COURSE_COMPLETE',
@@ -871,6 +895,13 @@ export class CourseController {
             },
           }
         );
+        if (wasFirstCompletion) {
+          try {
+            await pointService.earnPointsForCourseCompletion(userId, id, courseForLog?.title || '未知课程');
+          } catch (pointError) {
+            console.error('Failed to award points for auto-completed course (resumeSession):', pointError);
+          }
+        }
         return res.status(200).json({
           message: 'Session already completed',
           session: {
@@ -972,12 +1003,21 @@ export class CourseController {
         actualRemainingTime = Math.max(0, session.remainingTime - elapsedSeconds);
         if (actualRemainingTime === 0) {
           // Auto-complete: remaining time has naturally reached zero
-          await session.update({ status: 'completed', endTime: new Date(), remainingTime: 0 });
+          const courseForLog = await Course.findByPk(id, { attributes: ['id', 'title', 'duration'] });
+          const requiredSeconds = (courseForLog?.duration || 0) * 60;
+
+          await session.update({
+            status: 'completed',
+            endTime: new Date(),
+            remainingTime: 0,
+            duration: requiredSeconds
+          });
           const [progressRecord] = await CourseProgress.findOrCreate({
             where: { courseId: id, userId: userId },
             defaults: { progress: 0, status: 'in_progress', lastMilestone: 0 }
           });
-          if (progressRecord.status !== 'completed') {
+          const progressWasFirstCompletion = progressRecord.status !== 'completed';
+          if (progressWasFirstCompletion) {
             await progressRecord.update({
               progress: 100,
               status: 'completed',
@@ -985,7 +1025,6 @@ export class CourseController {
               completedAt: new Date()
             });
           }
-          const courseForLog = await Course.findByPk(id, { attributes: ['id', 'title'] });
           await logDataModification(
             req,
             'COURSE_COMPLETE',
@@ -1000,6 +1039,15 @@ export class CourseController {
               },
             }
           );
+
+          if (progressWasFirstCompletion) {
+            try {
+              await pointService.earnPointsForCourseCompletion(userId, id, courseForLog?.title || '未知课程');
+            } catch (pointError) {
+              console.error('Failed to award points for auto-completed course:', pointError);
+            }
+          }
+
           return res.status(200).json({
             session: {
               ...session.toJSON(),
@@ -1027,94 +1075,80 @@ export class CourseController {
   async reportProgress(req: AuthRequest, res: Response) {
     try {
       const { id } = req.params;
-      const { duration } = req.body;
+      const { duration, progress } = req.body;
       const userId = req.user?.id;
-      
+
       if (!userId) {
         return res.status(401).json({ message: 'Unauthorized' });
       }
-      
-      if (duration < 0) {
-        return res.status(400).json({ message: 'Duration must be a positive number' });
-      }
-      
+
       // Check if course exists
       const course = await Course.findByPk(id);
       if (!course) {
         return res.status(404).json({ message: 'Course not found' });
       }
-      
-      // Calculate total learning time for this course
-      const totalDurationResult = await CourseSession.sum('duration', {
-        where: {
-          courseId: id,
-          userId: userId
-        }
-      });
-      
-      // Include the current session duration in the total
-      const totalDuration = (totalDurationResult || 0) + duration;
-      
-      // Calculate progress percentage based on course duration (required learning time)
-      // Convert course duration from minutes to seconds
-      const requiredDurationInSeconds = (course.duration || 0) * 60;
-      let progressPercentage = 0;
-      
-      if (requiredDurationInSeconds > 0) {
-        progressPercentage = Math.round((totalDuration / requiredDurationInSeconds) * 100);
-      }
-      
-      // Ensure progress doesn't exceed 100%
-      progressPercentage = Math.min(progressPercentage, 100);
-      
-      // Determine if course is completed
-      const isCompleted = progressPercentage >= 100;
 
-      if (isCompleted) {
-        // 原子性更新：只有当前状态不是 completed 时才更新并发放积分。
-        // 利用数据库唯一约束保证不会有重复进度记录，利用 WHERE 条件保证只有首次完成才触发积分。
-        const [affectedRows] = await CourseProgress.update(
-          {
-            progress: progressPercentage,
-            lastMilestone: progressPercentage,
-            status: 'completed',
-            completedAt: new Date()
-          },
-          {
-            where: {
-              courseId: id,
-              userId: userId,
-              status: { [Op.ne]: 'completed' }
-            }
-          }
-        );
+      let progressPercentage: number;
+      let totalDuration: number | undefined;
 
-        if (affectedRows > 0) {
-          try {
-            await pointService.earnPointsForCourseCompletion(userId, id, course.title);
-          } catch (pointError) {
-            console.error('Failed to award points for course completion:', pointError);
-          }
+      if (typeof progress === 'number') {
+        if (progress < 0 || progress > 100) {
+          return res.status(400).json({ message: 'Progress must be between 0 and 100' });
         }
+        progressPercentage = Math.min(Math.round(progress), 100);
+        const requiredDurationInSeconds = (course.duration || 0) * 60;
+        totalDuration = requiredDurationInSeconds > 0
+          ? Math.round((progressPercentage / 100) * requiredDurationInSeconds)
+          : 0;
+      } else if (typeof duration === 'number') {
+        if (duration < 0) {
+          return res.status(400).json({ message: 'Duration must be a positive number' });
+        }
+
+        // Calculate total learning time for this course
+        const totalDurationResult = await CourseSession.sum('duration', {
+          where: {
+            courseId: id,
+            userId: userId
+          }
+        });
+
+        // Include the current session duration in the total
+        totalDuration = (totalDurationResult || 0) + duration;
+
+        // Calculate progress percentage based on course duration (required learning time)
+        // Convert course duration from minutes to seconds
+        const requiredDurationInSeconds = (course.duration || 0) * 60;
+        progressPercentage = 0;
+
+        if (requiredDurationInSeconds > 0) {
+          progressPercentage = Math.round((totalDuration / requiredDurationInSeconds) * 100);
+        }
+
+        // Ensure progress doesn't exceed 100%
+        progressPercentage = Math.min(progressPercentage, 100);
       } else {
-        // 进度未满 100%，正常更新进度（findOrCreate 已受唯一约束保护）
-        const [progressRecord] = await CourseProgress.findOrCreate({
-          where: { courseId: id, userId: userId },
-          defaults: { progress: 0, status: 'in_progress', lastMilestone: 0 }
-        });
-
-        await progressRecord.update({
-          progress: progressPercentage,
-          lastMilestone: progressPercentage,
-          status: 'in_progress'
-        });
+        return res.status(400).json({ message: 'Must provide either duration or progress' });
       }
+      
+      // reportProgress 仅用于记录学习进度里程碑，不触发课程完成状态变更和积分发放。
+      // 课程完成及积分发放统一由 finishLearning / getActiveSession 自动完成 / cronJobs 定时任务处理。
+      const [progressRecord] = await CourseProgress.findOrCreate({
+        where: { courseId: id, userId: userId },
+        defaults: { progress: 0, status: 'in_progress', lastMilestone: 0 }
+      });
+
+      await progressRecord.update({
+        progress: progressPercentage,
+        lastMilestone: progressPercentage,
+        status: progressRecord.status === 'completed' ? 'completed' : 'in_progress'
+      });
 
       return res.status(200).json({
         message: `Progress updated to ${progressPercentage}%`,
         progress: {
           current: progressPercentage,
-          status: isCompleted ? 'completed' : 'in_progress',
+          status: progressRecord.status,
           lastMilestone: progressPercentage,
           totalDuration: totalDuration
         }
@@ -1150,10 +1184,12 @@ export class CourseController {
       }
 
       // Update session to completed
+      const requiredSeconds = (course.duration || 0) * 60;
       await session.update({
         status: 'completed',
         endTime: new Date(),
-        remainingTime: 0
+        remainingTime: 0,
+        duration: requiredSeconds
       });
 
       // 原子性更新 course_progress：只有当前不是 completed 时才更新。
@@ -2974,6 +3010,32 @@ export class CourseController {
     } catch (error: any) {
       console.error('Error exporting training records:', error);
       res.status(500).json({ message: '导出失败', error: error.message });
+    }
+  }
+
+  /**
+   * 检查课程与KS知识库的数据同步状态
+   */
+  async checkKSSync(req: AuthRequest, res: Response) {
+    try {
+      const result = await checkKSSync();
+      res.json({ success: true, data: result });
+    } catch (error: any) {
+      console.error('Error checking KS sync:', error);
+      res.status(500).json({ success: false, message: '检查失败', error: error.message });
+    }
+  }
+
+  /**
+   * 修复课程与KS知识库的数据同步问题
+   */
+  async fixKSSync(req: AuthRequest, res: Response) {
+    try {
+      const result = await fixKSSync();
+      res.json({ success: true, data: result });
+    } catch (error: any) {
+      console.error('Error fixing KS sync:', error);
+      res.status(500).json({ success: false, message: '修复失败', error: error.message });
     }
   }
 }

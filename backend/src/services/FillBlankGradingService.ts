@@ -475,6 +475,38 @@ class FillBlankGradingService {
   }
 
   /**
+   * 多空填空题逐空批改
+   * @param userAnswers 用户各空答案数组
+   * @param correctAnswers 标准各空答案数组
+   * @param options 批改选项
+   * @returns 各空批改结果及汇总
+   */
+  compareMultiBlanks(
+    userAnswers: string[],
+    correctAnswers: string[],
+    options?: GradingOptions
+  ): { blankResults: SemanticComparisonResult[]; correctCount: number; totalCount: number } {
+    const blankResults: SemanticComparisonResult[] = [];
+    let correctCount = 0;
+
+    for (let i = 0; i < correctAnswers.length; i++) {
+      const result = this.compareAnswers(
+        userAnswers[i] || '',
+        correctAnswers[i],
+        options
+      );
+      blankResults.push(result);
+      if (result.isMatch) correctCount++;
+    }
+
+    return {
+      blankResults,
+      correctCount,
+      totalCount: correctAnswers.length
+    };
+  }
+
+  /**
    * 批量比较答案
    * @param userAnswers 用户答案映射 { questionId: answer }
    * @param correctAnswers 正确答案映射 { questionId: { answer, options? } }

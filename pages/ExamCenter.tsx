@@ -1,10 +1,11 @@
 
 
-import React, { useState, useEffect, Fragment, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { generateExamQuestions } from '../services/deepseekService';
 import { Exam } from '../types';
 import { examApi, courseApi, clearRequestCache } from '../services/apiService';
 import { useAuth } from '../src/context/AuthContext';
+import { toFrontendType, getTypeLabel, countBlanks, parseCorrectAnswer } from '../src/utils/questionTypeMapping';
 import LearningReportContent from '../src/components/LearningReportContent';
 import LearningReportCard from '../src/components/LearningReportCard';
 
@@ -47,7 +48,7 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
   // State to store the current exam data returned from startExam API
   const [currentExamData, setCurrentExamData] = useState<any>(null);
   const [userAnswers, setUserAnswers] = useState<Record<string, string>>({});
-  const [showResult, setShowResult] = useState<{score: number, passed: boolean} | null>(null);
+  const [showResult, setShowResult] = useState<{score: number, passed: boolean, reviewStatus?: string | null, isPendingReview?: boolean} | null>(null);
   // 添加考试提醒弹窗状态
   const [showExamWarning, setShowExamWarning] = useState<string | null>(null);
   // 添加确认状态，用于显示加载动画
@@ -102,7 +103,10 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
       score: safeExamData.score || safeExamData.userScore || safeExamData.actualScore || undefined,
       requireCourseCompletion: safeExamData.requireCourseCompletion || false,
       courseId: safeExamData.courseId || '',
-      createdAt: safeExamData.createdAt || safeExamData.publishedAt || safeExamData.updatedAt || null
+      createdAt: safeExamData.createdAt || safeExamData.publishedAt || safeExamData.updatedAt || null,
+      examPaperType: safeExamData.examPaperType || 'online',
+      pdfUrl: safeExamData.pdfUrl || null,
+      scoreReleaseMode: safeExamData.scoreReleaseMode || 'immediate'
     };
     
     // 处理题目数据，确保题目格式一致
@@ -111,8 +115,7 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
       questions = safeExamData.questions.map((q: any) => ({
         id: q.id || '',
         text: q.text || q.questionContent || '',
-        type: q.type || (q.questionType === 'single' ? 'single_choice' : 
-              q.questionType === 'judgment' ? 'true_false' : 'fill_in_the_blank'),
+        type: q.type || toFrontendType(q.questionType),
         options: Array.isArray(q.options) ? q.options : [],
         correctAnswer: q.correctAnswer || '',
         analysis: q.analysis || ''
@@ -384,8 +387,26 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
     setCourseCompletionError(null);
   };
 
-  const handleAnswerChange = (qId: string, value: string) => {
-      setUserAnswers(prev => ({ ...prev, [qId]: value }));
+  const handleAnswerChange = (qId: string, value: string, isMultiple = false) => {
+    setUserAnswers(prev => {
+      if (isMultiple) {
+        let current: string[] = [];
+        try {
+          const raw = prev[qId];
+          if (raw) {
+            current = JSON.parse(raw);
+            if (!Array.isArray(current)) current = [raw];
+          }
+        } catch {
+          if (prev[qId]) current = [prev[qId]];
+        }
+        const newValues = current.includes(value)
+          ? current.filter(v => v !== value)
+          : [...current, value];
+        return { ...prev, [qId]: JSON.stringify(newValues) };
+      }
+      return { ...prev, [qId]: value };
+    });
   };
 
   const handleSubmitExam = async () => {
@@ -398,9 +419,11 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
           // 调用后端submitExam API提交考试，传递用时数据
           const result = await examApi.submitExam(currentExam.id, userAnswers, durationUsed);
           
-          setShowResult({ 
-              score: result.score, 
-              passed: result.passed 
+          setShowResult({
+              score: result.score,
+              passed: result.passed,
+              reviewStatus: result.examResult?.reviewStatus,
+              isPendingReview: result.examResult?.isPendingReview
           });
           
           // Update parent state after a short delay or immediately
@@ -777,7 +800,10 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
         deadline: currentExam.deadline || '',
         allowedAttempts: currentExam.allowedAttempts || 1,
         attemptsUsed: currentExam.attemptsUsed || 0,
-        questions: Array.isArray(currentExam.questions) ? currentExam.questions : []
+        questions: Array.isArray(currentExam.questions) ? currentExam.questions : [],
+        examPaperType: (currentExam as any).examPaperType || 'online',
+        pdfUrl: (currentExam as any).pdfUrl || null,
+        scoreReleaseMode: (currentExam as any).scoreReleaseMode || 'immediate'
       };
       
       // 计算剩余次数，确保不出现负数
@@ -789,7 +815,7 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
       const seconds = timeLeft % 60;
 
       return (
-          <Fragment>
+          <div className="h-full flex flex-col">
               {/* Header */}
               <div className="mb-6 flex justify-between items-center bg-white p-4 rounded-xl shadow-sm border border-gray-100">
                   <div className="flex items-center gap-4">
@@ -824,22 +850,39 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
               {/* Result View */}
               {showResult ? (
                   <div className="flex-1 flex flex-col items-center justify-center p-12 rounded-2xl" style={{ backgroundColor: '#fdf8f8', border: '1px solid rgba(196, 30, 58, 0.1)' }}>
-                      <div className="w-24 h-24 rounded-full flex items-center justify-center mb-6 text-4xl" style={{
-                        background: showResult.passed
-                          ? 'linear-gradient(135deg, rgba(22, 163, 74, 0.1) 0%, rgba(34, 197, 94, 0.1) 100%)'
-                          : 'linear-gradient(135deg, rgba(239, 68, 68, 0.1) 0%, rgba(248, 113, 113, 0.1) 100%)',
-                        color: showResult.passed ? '#16a34a' : '#ef4444',
-                        boxShadow: showResult.passed
-                          ? '0 4px 12px rgba(22, 163, 74, 0.2)'
-                          : '0 4px 12px rgba(239, 68, 68, 0.2)'
-                      }}>
-                          <i className={`fas ${showResult.passed ? 'fa-trophy' : 'fa-times'}`}></i>
-                      </div>
-                      <h2 className="text-3xl font-bold mb-2" style={{ color: '#2d1810' }}>{Math.round(showResult.score)} 分</h2>
-                      <p className="text-lg font-medium mb-2" style={{ color: showResult.passed ? '#16a34a' : '#ef4444' }}>
-                          {showResult.passed ? '恭喜！您已通过考试' : '很遗憾，未能通过'}
-                      </p>
-                      <p className="text-sm mb-8" style={{ color: '#8b6b6b' }}>及格分数线: {currentExam.passingScore || 60} 分</p>
+                      {showResult.isPendingReview ? (
+                          <>
+                              <div className="w-24 h-24 rounded-full flex items-center justify-center mb-6 text-4xl" style={{
+                                background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.1) 0%, rgba(251, 191, 36, 0.1) 100%)',
+                                color: '#f59e0b',
+                                boxShadow: '0 4px 12px rgba(245, 158, 11, 0.2)'
+                              }}>
+                                  <i className="fas fa-clock"></i>
+                              </div>
+                              <h2 className="text-2xl font-bold mb-2" style={{ color: '#2d1810' }}>成绩审核中</h2>
+                              <p className="text-base text-gray-600 mb-2">您的答卷已提交，正在等待管理员审核</p>
+                              <p className="text-sm mb-8" style={{ color: '#8b6b6b' }}>审核完成后您将收到通知</p>
+                          </>
+                      ) : (
+                          <>
+                              <div className="w-24 h-24 rounded-full flex items-center justify-center mb-6 text-4xl" style={{
+                                background: showResult.passed
+                                  ? 'linear-gradient(135deg, rgba(22, 163, 74, 0.1) 0%, rgba(34, 197, 94, 0.1) 100%)'
+                                  : 'linear-gradient(135deg, rgba(239, 68, 68, 0.1) 0%, rgba(248, 113, 113, 0.1) 100%)',
+                                color: showResult.passed ? '#16a34a' : '#ef4444',
+                                boxShadow: showResult.passed
+                                  ? '0 4px 12px rgba(22, 163, 74, 0.2)'
+                                  : '0 4px 12px rgba(239, 68, 68, 0.2)'
+                              }}>
+                                  <i className={`fas ${showResult.passed ? 'fa-trophy' : 'fa-times'}`}></i>
+                              </div>
+                              <h2 className="text-3xl font-bold mb-2" style={{ color: '#2d1810' }}>{Math.round(showResult.score)} 分</h2>
+                              <p className="text-lg font-medium mb-2" style={{ color: showResult.passed ? '#16a34a' : '#ef4444' }}>
+                                  {showResult.passed ? '恭喜！您已通过考试' : '很遗憾，未能通过'}
+                              </p>
+                              <p className="text-sm mb-8" style={{ color: '#8b6b6b' }}>及格分数线: {currentExam.passingScore || 60} 分</p>
+                          </>
+                      )}
 
                       <div className="flex gap-4">
                         <button
@@ -860,15 +903,123 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
                         </button>
                       </div>
                   </div>
+              ) : safeExam.examPaperType === 'manual_upload' ? (
+                  /* Manual Upload Mode: PDF + Answer Sheet */
+                  <div className="flex-1 flex overflow-hidden" style={{ minHeight: 0 }}>
+                      {/* Left: PDF Viewer */}
+                      <div className="w-1/2 border-r border-gray-200 overflow-auto" style={{ backgroundColor: '#f5f5f5', minHeight: 0 }}>
+                          {safeExam.pdfUrl ? (
+                              <iframe
+                                  src={`${safeExam.pdfUrl}#toolbar=1`}
+                                  className="w-full"
+                                  style={{ height: '100%', minHeight: '600px', border: 'none' }}
+                                  title="考试卷"
+                              />
+                          ) : (
+                              <div className="flex items-center justify-center h-full text-gray-400">
+                                  <div className="text-center">
+                                      <i className="fas fa-file-pdf text-4xl mb-3"></i>
+                                      <p>PDF 考卷加载失败</p>
+                                  </div>
+                              </div>
+                          )}
+                      </div>
+                      {/* Right: Answer Sheet */}
+                      <div className="w-1/2 overflow-y-auto pb-20 px-4" style={{ minHeight: 0 }}>
+                          <div className="sticky top-0 bg-white z-10 py-3 border-b border-gray-100 mb-4">
+                              <div className="flex justify-between items-center">
+                                  <h3 className="font-bold text-gray-800">答题卡</h3>
+                                  <span className="text-sm text-gray-500">
+                                      已答 {Object.keys(userAnswers).length} / {safeExam.questions.length} 题
+                                  </span>
+                              </div>
+                              {/* Progress bar */}
+                              <div className="w-full bg-gray-200 rounded-full h-2 mt-2">
+                                  <div
+                                      className="bg-primary h-2 rounded-full transition-all"
+                                      style={{
+                                          width: `${safeExam.questions.length > 0 ? (Object.keys(userAnswers).length / safeExam.questions.length * 100) : 0}%`
+                                      }}
+                                  />
+                              </div>
+                          </div>
+
+                          <div className="space-y-4">
+                              {safeExam.questions.map((q, index) => {
+                                  const safeQuestion = {
+                                    id: q.id || `question-${index}`,
+                                    type: q.type || 'fill_in_the_blank_single',
+                                    options: Array.isArray(q.options) ? q.options : []
+                                  };
+                                  const isAnswered = !!userAnswers[safeQuestion.id];
+
+                                  return (
+                                      <div key={safeQuestion.id} className={`p-4 rounded-xl border transition-all ${isAnswered ? 'border-green-200 bg-green-50/30' : 'border-gray-200'}`}>
+                                          <div className="flex items-center gap-2 mb-3">
+                                              <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${isAnswered ? 'bg-green-500 text-white' : 'bg-gray-100 text-gray-500'}`}>
+                                                  {isAnswered ? <i className="fas fa-check"></i> : index + 1}
+                                              </span>
+                                              <span className="text-xs text-gray-500">{getTypeLabel(safeQuestion.type)}</span>
+                                          </div>
+
+                                          <div className="space-y-2">
+                                              {safeQuestion.type === 'short_answer' ? (
+                                                  <textarea
+                                                      value={userAnswers[safeQuestion.id] || ''}
+                                                      onChange={(e) => handleAnswerChange(safeQuestion.id, e.target.value)}
+                                                      placeholder="请输入您的回答..."
+                                                      className="w-full rounded-lg px-3 py-2 text-sm border border-gray-200 focus:border-primary focus:outline-none resize-y"
+                                                      rows={3}
+                                                  />
+                                              ) : (
+                                                  <input
+                                                      type="text"
+                                                      value={userAnswers[safeQuestion.id] || ''}
+                                                      onChange={(e) => handleAnswerChange(safeQuestion.id, e.target.value)}
+                                                      placeholder={
+                                                          safeQuestion.type === 'single_choice' ? '如：A'
+                                                          : safeQuestion.type === 'multiple_choice' ? '如：ABC'
+                                                          : safeQuestion.type === 'true_false' ? '如：正确'
+                                                          : safeQuestion.type === 'fill_in_the_blank_multi' ? '如：答案1,答案2'
+                                                          : '填入答案'
+                                                      }
+                                                      className="w-full rounded-lg px-3 py-2 text-sm border border-gray-200 focus:border-primary focus:outline-none"
+                                                  />
+                                              )}
+                                          </div>
+                                      </div>
+                                  );
+                              })}
+                          </div>
+
+                          <div className="flex justify-end pt-6 pb-8">
+                              <button
+                                  onClick={handleSubmitExam}
+                                  disabled={Object.keys(userAnswers).length !== safeExam.questions.length}
+                                  className={`px-8 py-3 rounded-full font-bold text-white transition-all ${Object.keys(userAnswers).length === safeExam.questions.length
+                                      ? 'hover:-translate-y-0.5'
+                                      : 'cursor-not-allowed'}`}
+                                  style={Object.keys(userAnswers).length === safeExam.questions.length
+                                    ? {
+                                        background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)',
+                                        boxShadow: '0 4px 12px rgba(196, 30, 58, 0.3)'
+                                      }
+                                    : { backgroundColor: '#d4a5a5' }
+                                  }
+                              >
+                                  提交试卷
+                              </button>
+                          </div>
+                      </div>
+                  </div>
               ) : (
-                  /* Questions List */
+                  /* Online Mode: Questions List */
                   <div className="flex-1 overflow-y-auto space-y-6 pb-20">
                       {safeExam.questions.map((q, index) => {
-                          // 确保题目具有所有必要的字段和默认值
                           const safeQuestion = {
                             id: q.id || `question-${index}`,
                             text: q.text || `题目 ${index + 1}`,
-                            type: q.type || 'fill_in_the_blank',
+                            type: q.type || 'fill_in_the_blank_single',
                             options: Array.isArray(q.options) ? q.options : []
                           };
 
@@ -882,7 +1033,7 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
                                           <h3 className="font-medium text-lg mb-4 leading-relaxed" style={{ color: '#2d1810' }}>
                                               {safeQuestion.text}
                                               <span className="ml-2 text-xs font-normal px-1.5 py-0.5 rounded align-middle" style={{ color: '#8b6b6b', border: '1px solid rgba(196, 30, 58, 0.1)' }}>
-                                                  {safeQuestion.type === 'single_choice' ? '单选题' : safeQuestion.type === 'true_false' ? '判断题' : '填空题'}
+                                                  {getTypeLabel(safeQuestion.type)}
                                               </span>
                                           </h3>
 
@@ -906,7 +1057,33 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
                                                   </label>
                                               ))}
 
-                                              {safeQuestion.type === 'fill_in_the_blank' && (
+                                              {safeQuestion.type === 'multiple_choice' && safeQuestion.options.map((opt, i) => {
+                                                let selectedOpts: string[] = [];
+                                                try {
+                                                  const raw = userAnswers[safeQuestion.id];
+                                                  if (raw) selectedOpts = JSON.parse(raw);
+                                                } catch {}
+                                                const isSelected = selectedOpts.includes(opt);
+                                                return (
+                                                  <label key={i} className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-all ${isSelected ? 'shadow-sm' : 'hover:shadow-sm'}`}
+                                                    style={isSelected
+                                                      ? { backgroundColor: 'rgba(196, 30, 58, 0.08)', borderColor: '#c41e3a' }
+                                                      : { backgroundColor: 'white', borderColor: 'rgba(196, 30, 58, 0.1)' }
+                                                    }>
+                                                      <input
+                                                          type="checkbox"
+                                                          value={opt}
+                                                          checked={isSelected}
+                                                          onChange={() => handleAnswerChange(safeQuestion.id, opt, true)}
+                                                          className="w-4 h-4"
+                                                          style={{ accentColor: '#c41e3a' }}
+                                                      />
+                                                      <span style={{ color: isSelected ? '#c41e3a' : '#5c4033' }}>{opt}</span>
+                                                  </label>
+                                                );
+                                              })}
+
+                                              {safeQuestion.type === 'fill_in_the_blank_single' && (
                                                   <div>
                                                       <div className="text-xs mb-2" style={{ color: '#8b6b6b' }}>请在下方输入您的答案：</div>
                                                       <input
@@ -932,13 +1109,84 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
                                                       />
                                                   </div>
                                               )}
+
+                                              {safeQuestion.type === 'fill_in_the_blank_multi' && (() => {
+                                                const blankCount = countBlanks(safeQuestion.text) || parseCorrectAnswer(q.correctAnswer).values?.length || 2;
+                                                let userArr: string[] = [];
+                                                try {
+                                                  const raw = userAnswers[safeQuestion.id];
+                                                  if (raw) userArr = JSON.parse(raw);
+                                                  if (!Array.isArray(userArr)) userArr = [];
+                                                } catch {}
+                                                return (
+                                                  <div className="space-y-3">
+                                                    {Array.from({ length: blankCount }).map((_, idx) => (
+                                                      <div key={idx}>
+                                                        <div className="text-xs mb-1" style={{ color: '#8b6b6b' }}>第 {idx + 1} 空：</div>
+                                                        <input
+                                                          type="text"
+                                                          value={userArr[idx] || ''}
+                                                          onChange={(e) => {
+                                                            const newArr = [...userArr];
+                                                            newArr[idx] = e.target.value;
+                                                            handleAnswerChange(safeQuestion.id, JSON.stringify(newArr));
+                                                          }}
+                                                          placeholder={`第 ${idx + 1} 空答案`}
+                                                          className="w-full max-w-md rounded-lg px-4 py-3 outline-none transition-all"
+                                                          style={{
+                                                            backgroundColor: 'white',
+                                                            border: '1px solid rgba(196, 30, 58, 0.1)',
+                                                            color: '#2d1810'
+                                                          }}
+                                                          onFocus={(e) => {
+                                                            e.currentTarget.style.borderColor = '#c41e3a';
+                                                            e.currentTarget.style.boxShadow = '0 0 0 3px rgba(196, 30, 58, 0.1)';
+                                                          }}
+                                                          onBlur={(e) => {
+                                                            e.currentTarget.style.borderColor = 'rgba(196, 30, 58, 0.1)';
+                                                            e.currentTarget.style.boxShadow = 'none';
+                                                          }}
+                                                          autoComplete="off"
+                                                        />
+                                                      </div>
+                                                    ))}
+                                                  </div>
+                                                );
+                                              })()}
+
+                                              {safeQuestion.type === 'short_answer' && (
+                                                  <div>
+                                                      <div className="text-xs mb-2" style={{ color: '#8b6b6b' }}>请在下方输入您的答案：</div>
+                                                      <textarea
+                                                          value={userAnswers[safeQuestion.id] || ''}
+                                                          onChange={(e) => handleAnswerChange(safeQuestion.id, e.target.value)}
+                                                          placeholder="请输入您的回答..."
+                                                          className="w-full rounded-lg px-4 py-3 outline-none transition-all resize-y"
+                                                          rows={4}
+                                                          style={{
+                                                            backgroundColor: 'white',
+                                                            border: '1px solid rgba(196, 30, 58, 0.1)',
+                                                            color: '#2d1810',
+                                                            minHeight: '100px'
+                                                          }}
+                                                          onFocus={(e) => {
+                                                            e.currentTarget.style.borderColor = '#c41e3a';
+                                                            e.currentTarget.style.boxShadow = '0 0 0 3px rgba(196, 30, 58, 0.1)';
+                                                          }}
+                                                          onBlur={(e) => {
+                                                            e.currentTarget.style.borderColor = 'rgba(196, 30, 58, 0.1)';
+                                                            e.currentTarget.style.boxShadow = 'none';
+                                                          }}
+                                                      />
+                                                  </div>
+                                              )}
                                           </div>
                                       </div>
                                   </div>
                               </div>
                           );
                       })}
-                      
+
                       <div className="flex justify-end pt-4">
                           <button
                              onClick={handleSubmitExam}
@@ -1018,7 +1266,7 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
               </div>
             </div>
           )}
-          </Fragment>
+          </div>
       );
   }
 
@@ -1179,8 +1427,26 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
           <h3 className="text-lg font-bold mb-4">题目详情</h3>
           {questions.map((question: any, index: number) => {
             const userAnswer = examDetails.answers ? examDetails.answers[question.id] : null;
-            const isCorrect = userAnswer === question.correctAnswer;
-            const isFillInBlank = question.type === 'fill_in_the_blank';
+            const isFillInBlank = question.type === 'fill_in_the_blank_single' || question.type === 'fill_in_the_blank_multi';
+            const isMultipleChoice = question.type === 'multiple_choice';
+
+            // 计算是否答对
+            let isCorrect = false;
+            if (isMultipleChoice) {
+              let correctArr: string[] = [];
+              let userArr: string[] = [];
+              try { correctArr = JSON.parse(question.correctAnswer); } catch {}
+              try { userArr = JSON.parse(userAnswer); } catch {}
+              isCorrect = correctArr.length === userArr.length && correctArr.every((v: string) => userArr.includes(v));
+            } else if (question.type === 'fill_in_the_blank_multi') {
+              let correctArr: string[] = [];
+              let userArr: string[] = [];
+              try { correctArr = JSON.parse(question.correctAnswer); } catch {}
+              try { userArr = JSON.parse(userAnswer); } catch {}
+              isCorrect = correctArr.length > 0 && correctArr.every((v: string, i: number) => v === (userArr[i] || ''));
+            } else {
+              isCorrect = userAnswer === question.correctAnswer;
+            }
 
             // 获取当前题目的解析展开状态，默认为true
             const isAnalysisExpanded = analysisExpandedStates[question.id] !== false;
@@ -1203,12 +1469,12 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
                     <h4 className="font-medium text-gray-800 mb-4 leading-relaxed">
                       {question.text}
                       <span className="ml-2 text-xs font-normal text-gray-400 border border-gray-200 px-1.5 py-0.5 rounded align-middle">
-                        {question.type === 'single_choice' ? '单选题' : question.type === 'true_false' ? '判断题' : '填空题'}
+                        {getTypeLabel(question.type)}
                       </span>
                     </h4>
 
-                    {/* 单选题和判断题：显示所有选项 */}
-                    {!isFillInBlank && question.options && question.options.length > 0 && (
+                    {/* 单选题 / 判断题：显示所有选项 */}
+                    {!isFillInBlank && !isMultipleChoice && question.options && question.options.length > 0 && (
                       <div className="space-y-2 mb-4">
                         {question.options.map((opt: string, optIndex: number) => {
                           const isUserAnswer = userAnswer === opt;
@@ -1218,20 +1484,15 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
                           let icon = null;
 
                           if (isCorrectAnswer) {
-                            // 正确答案 - 绿色
                             optionClass = 'border-green-500 bg-green-50';
                             icon = <i className="fas fa-check text-green-600 ml-2"></i>;
                           } else if (isUserAnswer && !isCorrect) {
-                            // 用户答错 - 红色
                             optionClass = 'border-red-500 bg-red-50';
                             icon = <i className="fas fa-times text-red-600 ml-2"></i>;
                           }
 
                           return (
-                            <div
-                              key={optIndex}
-                              className={`flex items-center p-3 rounded-lg border ${optionClass}`}
-                            >
+                            <div key={optIndex} className={`flex items-center p-3 rounded-lg border ${optionClass}`}>
                               <span className="text-gray-700 flex-1">{opt}</span>
                               {icon}
                               {isUserAnswer && <span className="ml-2 text-xs text-gray-500">(你的答案)</span>}
@@ -1242,14 +1503,104 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
                       </div>
                     )}
 
-                    {/* 填空题：显示答案对比 */}
-                    {isFillInBlank && (
+                    {/* 多选题：显示所有选项 */}
+                    {isMultipleChoice && question.options && question.options.length > 0 && (
+                      <div className="space-y-2 mb-4">
+                        {(() => {
+                          let correctArr: string[] = [];
+                          let userArr: string[] = [];
+                          try { correctArr = JSON.parse(question.correctAnswer); } catch {}
+                          try { if (userAnswer) userArr = JSON.parse(userAnswer); } catch {}
+                          return question.options.map((opt: string, optIndex: number) => {
+                            const isCorrectAnswer = correctArr.includes(opt);
+                            const isUserAnswer = userArr.includes(opt);
+                            const isWrongSelection = isUserAnswer && !isCorrectAnswer;
+
+                            let optionClass = 'border-gray-200 bg-white';
+                            let icon = null;
+
+                            if (isCorrectAnswer) {
+                              optionClass = 'border-green-500 bg-green-50';
+                              icon = <i className="fas fa-check text-green-600 ml-2"></i>;
+                            } else if (isWrongSelection) {
+                              optionClass = 'border-red-500 bg-red-50';
+                              icon = <i className="fas fa-times text-red-600 ml-2"></i>;
+                            }
+
+                            return (
+                              <div key={optIndex} className={`flex items-center p-3 rounded-lg border ${optionClass}`}>
+                                <span className="text-gray-700 flex-1">{opt}</span>
+                                {icon}
+                                {isUserAnswer && <span className="ml-2 text-xs text-gray-500">(你的答案)</span>}
+                                {isCorrectAnswer && !isUserAnswer && <span className="ml-2 text-xs text-green-600 font-medium">(正确答案)</span>}
+                              </div>
+                            );
+                          });
+                        })()}
+                      </div>
+                    )}
+
+                    {/* 单空填空题：显示答案对比 */}
+                    {question.type === 'fill_in_the_blank_single' && (
+                      <>
+                        <div className="mb-4">
+                          <div className="text-sm text-gray-500 mb-1">你的答案</div>
+                          <div className={`p-3 rounded-lg border ${isCorrect ? 'border-green-200 bg-green-50' : 'border-red-200 bg-red-50'}`}>
+                            {userAnswer || '未作答'}
+                          </div>
+                        </div>
+                        <div className="mb-4">
+                          <div className="text-sm text-gray-500 mb-1">正确答案</div>
+                          <div className="p-3 rounded-lg border border-green-200 bg-green-50">
+                            {question.correctAnswer}
+                          </div>
+                        </div>
+                      </>
+                    )}
+
+                    {/* 多空填空题：逐空显示答案对比 */}
+                    {question.type === 'fill_in_the_blank_multi' && (
+                      <>
+                        {(() => {
+                          let correctArr: string[] = [];
+                          let userArr: string[] = [];
+                          try { correctArr = JSON.parse(question.correctAnswer); } catch {}
+                          try { if (userAnswer) userArr = JSON.parse(userAnswer); } catch {}
+                          return correctArr.map((correct: string, idx: number) => {
+                            const userVal = userArr[idx] || '';
+                            const blankCorrect = userVal === correct;
+                            return (
+                              <div key={idx} className="mb-4">
+                                <div className="text-sm text-gray-500 mb-1">第 {idx + 1} 空</div>
+                                <div className="flex gap-4">
+                                  <div className="flex-1">
+                                    <div className="text-xs text-gray-400 mb-1">你的答案</div>
+                                    <div className={`p-3 rounded-lg border ${blankCorrect ? 'border-green-200 bg-green-50' : 'border-red-200 bg-red-50'}`}>
+                                      {userVal || '未作答'}
+                                    </div>
+                                  </div>
+                                  <div className="flex-1">
+                                    <div className="text-xs text-gray-400 mb-1">正确答案</div>
+                                    <div className="p-3 rounded-lg border border-green-200 bg-green-50">
+                                      {correct}
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          });
+                        })()}
+                      </>
+                    )}
+
+                    {/* 非填空题答案对比 */}
+                    {!isFillInBlank && (
                       <>
                         {/* User Answer */}
                         <div className="mb-4">
                           <div className="text-sm text-gray-500 mb-1">你的答案</div>
                           <div className={`p-3 rounded-lg border ${isCorrect ? 'border-green-200 bg-green-50' : 'border-red-200 bg-red-50'}`}>
-                            {userAnswer || '未作答'}
+                            {isMultipleChoice ? (() => { try { return JSON.parse(userAnswer).join(', '); } catch { return userAnswer || '未作答'; } })() : (userAnswer || '未作答')}
                           </div>
                         </div>
 
@@ -1257,7 +1608,7 @@ const ExamCenter: React.FC<ExamCenterProps> = ({ onExamComplete, exams: propExam
                         <div className="mb-4">
                           <div className="text-sm text-gray-500 mb-1">正确答案</div>
                           <div className="p-3 rounded-lg border border-green-200 bg-green-50">
-                            {question.correctAnswer}
+                            {isMultipleChoice ? (() => { try { return JSON.parse(question.correctAnswer).join(', '); } catch { return question.correctAnswer; } })() : question.correctAnswer}
                           </div>
                         </div>
                       </>

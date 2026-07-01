@@ -15,79 +15,79 @@ interface AvatarSelectorProps {
   onResetAvatar?: () => Promise<void>;
 }
 
-// 内置头像库 - 使用可爱的卡通、表情和自然元素风格
+// 内置头像库 - 使用本地静态资源，避免外部API访问问题
 const BUILTIN_AVATARS: PresetAvatar[] = [
-  // 黄色皮肤卡通人物 - 使用 adventurer 风格
-  { id: '1', name: '黄皮肤女孩1', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Yumi&skinColor=f8d9ce&backgroundColor=ffd5dc', category: '卡通人物' },
-  { id: '2', name: '黄皮肤男孩1', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Kenji&skinColor=f8d9ce&backgroundColor=b6e3f4', category: '卡通人物' },
-  { id: '3', name: '黄皮肤女孩2', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Mei&skinColor=f8d9ce&backgroundColor=c0aede', category: '卡通人物' },
-  { id: '4', name: '黄皮肤男孩2', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Hiro&skinColor=f8d9ce&backgroundColor=ffdfbf', category: '卡通人物' },
-  { id: '5', name: '黄皮肤女孩3', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Sakura&skinColor=f8d9ce&backgroundColor=d1d4f9', category: '卡通人物' },
-  { id: '6', name: '黄皮肤男孩3', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Ren&skinColor=f8d9ce&backgroundColor=98fb98', category: '卡通人物' },
-  { id: '7', name: '黄皮肤女孩4', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Aiko&skinColor=f8d9ce&backgroundColor=ffb7c5', category: '卡通人物' },
-  { id: '8', name: '黄皮肤男孩4', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Kaito&skinColor=f8d9ce&backgroundColor=87ceeb', category: '卡通人物' },
-  { id: '9', name: '黄皮肤女孩5', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Hana&skinColor=f8d9ce&backgroundColor=e6e6fa', category: '卡通人物' },
-  { id: '10', name: '黄皮肤男孩5', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Takeshi&skinColor=f8d9ce&backgroundColor=fffacd', category: '卡通人物' },
-  { id: '11', name: '黄皮肤女孩6', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Akira&skinColor=f8d9ce&backgroundColor=ffdab9', category: '卡通人物' },
-  { id: '12', name: '黄皮肤男孩6', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Ryota&skinColor=f8d9ce&backgroundColor=d1d4f9', category: '卡通人物' },
-  { id: '12a', name: '黄皮肤帅气男孩1', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Kazuki&skinColor=f8d9ce&backgroundColor=87ceeb', category: '卡通人物' },
-  { id: '12b', name: '黄皮肤帅气男孩2', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Haruto&skinColor=f8d9ce&backgroundColor=98fb98', category: '卡通人物' },
-  { id: '12c', name: '黄皮肤帅气男孩3', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Sota&skinColor=f8d9ce&backgroundColor=c0aede', category: '卡通人物' },
-  { id: '12d', name: '黄皮肤帅气男孩4', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Yuto&skinColor=f8d9ce&backgroundColor=ffb7c5', category: '卡通人物' },
-  { id: '12e', name: '黄皮肤帅气男孩5', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Daiki&skinColor=f8d9ce&backgroundColor=e6e6fa', category: '卡通人物' },
+  // 黄色皮肤卡通人物
+  { id: '1', name: '黄皮肤女孩1', url: '/avatars/presets/avatar-1.svg', category: '卡通人物' },
+  { id: '2', name: '黄皮肤男孩1', url: '/avatars/presets/avatar-2.svg', category: '卡通人物' },
+  { id: '3', name: '黄皮肤女孩2', url: '/avatars/presets/avatar-3.svg', category: '卡通人物' },
+  { id: '4', name: '黄皮肤男孩2', url: '/avatars/presets/avatar-4.svg', category: '卡通人物' },
+  { id: '5', name: '黄皮肤女孩3', url: '/avatars/presets/avatar-5.svg', category: '卡通人物' },
+  { id: '6', name: '黄皮肤男孩3', url: '/avatars/presets/avatar-6.svg', category: '卡通人物' },
+  { id: '7', name: '黄皮肤女孩4', url: '/avatars/presets/avatar-7.svg', category: '卡通人物' },
+  { id: '8', name: '黄皮肤男孩4', url: '/avatars/presets/avatar-8.svg', category: '卡通人物' },
+  { id: '9', name: '黄皮肤女孩5', url: '/avatars/presets/avatar-9.svg', category: '卡通人物' },
+  { id: '10', name: '黄皮肤男孩5', url: '/avatars/presets/avatar-10.svg', category: '卡通人物' },
+  { id: '11', name: '黄皮肤女孩6', url: '/avatars/presets/avatar-11.svg', category: '卡通人物' },
+  { id: '12', name: '黄皮肤男孩6', url: '/avatars/presets/avatar-12.svg', category: '卡通人物' },
+  { id: '12a', name: '黄皮肤帅气男孩1', url: '/avatars/presets/avatar-12a.svg', category: '卡通人物' },
+  { id: '12b', name: '黄皮肤帅气男孩2', url: '/avatars/presets/avatar-12b.svg', category: '卡通人物' },
+  { id: '12c', name: '黄皮肤帅气男孩3', url: '/avatars/presets/avatar-12c.svg', category: '卡通人物' },
+  { id: '12d', name: '黄皮肤帅气男孩4', url: '/avatars/presets/avatar-12d.svg', category: '卡通人物' },
+  { id: '12e', name: '黄皮肤帅气男孩5', url: '/avatars/presets/avatar-12e.svg', category: '卡通人物' },
 
-  // 白色皮肤卡通人物 - 使用 adventurer 风格
-  { id: '13', name: '白皮肤女孩1', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Luna&skinColor=ffdbac&backgroundColor=e6e6fa', category: '卡通人物' },
-  { id: '14', name: '白皮肤男孩1', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Felix&skinColor=ffdbac&backgroundColor=fffacd', category: '卡通人物' },
-  { id: '15', name: '白皮肤女孩2', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Momo&skinColor=ffdbac&backgroundColor=ffdab9', category: '卡通人物' },
-  { id: '16', name: '白皮肤男孩2', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Sunny&skinColor=ffdbac&backgroundColor=d1d4f9', category: '卡通人物' },
-  { id: '17', name: '白皮肤女孩3', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Emma&skinColor=ffdbac&backgroundColor=ffb7c5', category: '卡通人物' },
-  { id: '18', name: '白皮肤男孩3', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Leo&skinColor=ffdbac&backgroundColor=87ceeb', category: '卡通人物' },
-  { id: '19', name: '白皮肤女孩4', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Olivia&skinColor=ffdbac&backgroundColor=c0aede', category: '卡通人物' },
-  { id: '20', name: '白皮肤男孩4', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Max&skinColor=ffdbac&backgroundColor=98fb98', category: '卡通人物' },
-  { id: '21', name: '白皮肤女孩5', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Sophia&skinColor=ffdbac&backgroundColor=ffd5dc', category: '卡通人物' },
-  { id: '22', name: '白皮肤男孩5', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Lucas&skinColor=ffdbac&backgroundColor=b6e3f4', category: '卡通人物' },
-  { id: '23', name: '白皮肤女孩6', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Ava&skinColor=ffdbac&backgroundColor=ffdfbf', category: '卡通人物' },
-  { id: '24', name: '白皮肤男孩6', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Noah&skinColor=ffdbac&backgroundColor=c0aede', category: '卡通人物' },
-  { id: '24a', name: '白皮肤帅气男孩1', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Ethan&skinColor=ffdbac&backgroundColor=87ceeb', category: '卡通人物' },
-  { id: '24b', name: '白皮肤帅气男孩2', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Mason&skinColor=ffdbac&backgroundColor=98fb98', category: '卡通人物' },
-  { id: '24c', name: '白皮肤帅气男孩3', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Logan&skinColor=ffdbac&backgroundColor=c0aede', category: '卡通人物' },
-  { id: '24d', name: '白皮肤帅气男孩4', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Aiden&skinColor=ffdbac&backgroundColor=ffb7c5', category: '卡通人物' },
-  { id: '24e', name: '白皮肤帅气男孩5', url: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Jackson&skinColor=ffdbac&backgroundColor=e6e6fa', category: '卡通人物' },
+  // 白色皮肤卡通人物
+  { id: '13', name: '白皮肤女孩1', url: '/avatars/presets/avatar-13.svg', category: '卡通人物' },
+  { id: '14', name: '白皮肤男孩1', url: '/avatars/presets/avatar-14.svg', category: '卡通人物' },
+  { id: '15', name: '白皮肤女孩2', url: '/avatars/presets/avatar-15.svg', category: '卡通人物' },
+  { id: '16', name: '白皮肤男孩2', url: '/avatars/presets/avatar-16.svg', category: '卡通人物' },
+  { id: '17', name: '白皮肤女孩3', url: '/avatars/presets/avatar-17.svg', category: '卡通人物' },
+  { id: '18', name: '白皮肤男孩3', url: '/avatars/presets/avatar-18.svg', category: '卡通人物' },
+  { id: '19', name: '白皮肤女孩4', url: '/avatars/presets/avatar-19.svg', category: '卡通人物' },
+  { id: '20', name: '白皮肤男孩4', url: '/avatars/presets/avatar-20.svg', category: '卡通人物' },
+  { id: '21', name: '白皮肤女孩5', url: '/avatars/presets/avatar-21.svg', category: '卡通人物' },
+  { id: '22', name: '白皮肤男孩5', url: '/avatars/presets/avatar-22.svg', category: '卡通人物' },
+  { id: '23', name: '白皮肤女孩6', url: '/avatars/presets/avatar-23.svg', category: '卡通人物' },
+  { id: '24', name: '白皮肤男孩6', url: '/avatars/presets/avatar-24.svg', category: '卡通人物' },
+  { id: '24a', name: '白皮肤帅气男孩1', url: '/avatars/presets/avatar-24a.svg', category: '卡通人物' },
+  { id: '24b', name: '白皮肤帅气男孩2', url: '/avatars/presets/avatar-24b.svg', category: '卡通人物' },
+  { id: '24c', name: '白皮肤帅气男孩3', url: '/avatars/presets/avatar-24c.svg', category: '卡通人物' },
+  { id: '24d', name: '白皮肤帅气男孩4', url: '/avatars/presets/avatar-24d.svg', category: '卡通人物' },
+  { id: '24e', name: '白皮肤帅气男孩5', url: '/avatars/presets/avatar-24e.svg', category: '卡通人物' },
 
   // 可爱表情 - 笑容系列
-  { id: '25', name: '大笑脸', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=BigSmile&backgroundColor=ffdfbf', category: '可爱表情' },
-  { id: '26', name: '开心笑', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=HappyLaugh&backgroundColor=ffd5dc', category: '可爱表情' },
-  { id: '27', name: '眯眼笑', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=Grin&backgroundColor=b6e3f4', category: '可爱表情' },
-  { id: '28', name: '露齿笑', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=TeethSmile&backgroundColor=c0aede', category: '可爱表情' },
-  { id: '29', name: '害羞笑', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=ShySmile&backgroundColor=e6e6fa', category: '可爱表情' },
-  { id: '30', name: '甜蜜笑', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=SweetSmile&backgroundColor=fffacd', category: '可爱表情' },
-  { id: '31', name: '眨眼笑', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=WinkSmile&backgroundColor=d1d4f9', category: '可爱表情' },
-  { id: '32', name: '调皮笑', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=NaughtySmile&backgroundColor=98fb98', category: '可爱表情' },
-  { id: '33', name: '爱心笑', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=LoveSmile&backgroundColor=ffb7c5', category: '可爱表情' },
-  { id: '34', name: '星星笑', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=StarSmile&backgroundColor=87ceeb', category: '可爱表情' },
+  { id: '25', name: '大笑脸', url: '/avatars/presets/avatar-25.svg', category: '可爱表情' },
+  { id: '26', name: '开心笑', url: '/avatars/presets/avatar-26.svg', category: '可爱表情' },
+  { id: '27', name: '眯眼笑', url: '/avatars/presets/avatar-27.svg', category: '可爱表情' },
+  { id: '28', name: '露齿笑', url: '/avatars/presets/avatar-28.svg', category: '可爱表情' },
+  { id: '29', name: '害羞笑', url: '/avatars/presets/avatar-29.svg', category: '可爱表情' },
+  { id: '30', name: '甜蜜笑', url: '/avatars/presets/avatar-30.svg', category: '可爱表情' },
+  { id: '31', name: '眨眼笑', url: '/avatars/presets/avatar-31.svg', category: '可爱表情' },
+  { id: '32', name: '调皮笑', url: '/avatars/presets/avatar-32.svg', category: '可爱表情' },
+  { id: '33', name: '爱心笑', url: '/avatars/presets/avatar-33.svg', category: '可爱表情' },
+  { id: '34', name: '星星笑', url: '/avatars/presets/avatar-34.svg', category: '可爱表情' },
 
   // 可爱表情 - 其他情绪
-  { id: '35', name: '惊讶脸', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=Surprised&backgroundColor=ffdab9', category: '可爱表情' },
-  { id: '36', name: '震惊脸', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=Shocked&backgroundColor=e6e6fa', category: '可爱表情' },
-  { id: '37', name: '疲惫脸', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=Tired&backgroundColor=d1d4f9', category: '可爱表情' },
-  { id: '38', name: '打瞌睡', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=Sleepy&backgroundColor=c0aede', category: '可爱表情' },
-  { id: '39', name: '困困脸', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=Drowsy&backgroundColor=98fb98', category: '可爱表情' },
-  { id: '40', name: '生气脸', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=Angry&backgroundColor=ffb7c5', category: '可爱表情' },
-  { id: '41', name: '委屈脸', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=Sad&backgroundColor=b6e3f4', category: '可爱表情' },
-  { id: '42', name: '哭泣脸', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=Crying&backgroundColor=87ceeb', category: '可爱表情' },
-  { id: '43', name: '困惑脸', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=Confused&backgroundColor=ffd5dc', category: '可爱表情' },
-  { id: '44', name: '思考脸', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=Thinking&backgroundColor=ffdfbf', category: '可爱表情' },
-  { id: '45', name: '酷酷脸', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=Cool&backgroundColor=d1d4f9', category: '可爱表情' },
-  { id: '46', name: '得意脸', url: 'https://api.dicebear.com/7.x/fun-emoji/svg?seed=Proud&backgroundColor=fffacd', category: '可爱表情' },
+  { id: '35', name: '惊讶脸', url: '/avatars/presets/avatar-35.svg', category: '可爱表情' },
+  { id: '36', name: '震惊脸', url: '/avatars/presets/avatar-36.svg', category: '可爱表情' },
+  { id: '37', name: '疲惫脸', url: '/avatars/presets/avatar-37.svg', category: '可爱表情' },
+  { id: '38', name: '打瞌睡', url: '/avatars/presets/avatar-38.svg', category: '可爱表情' },
+  { id: '39', name: '困困脸', url: '/avatars/presets/avatar-39.svg', category: '可爱表情' },
+  { id: '40', name: '生气脸', url: '/avatars/presets/avatar-40.svg', category: '可爱表情' },
+  { id: '41', name: '委屈脸', url: '/avatars/presets/avatar-41.svg', category: '可爱表情' },
+  { id: '42', name: '哭泣脸', url: '/avatars/presets/avatar-42.svg', category: '可爱表情' },
+  { id: '43', name: '困惑脸', url: '/avatars/presets/avatar-43.svg', category: '可爱表情' },
+  { id: '44', name: '思考脸', url: '/avatars/presets/avatar-44.svg', category: '可爱表情' },
+  { id: '45', name: '酷酷脸', url: '/avatars/presets/avatar-45.svg', category: '可爱表情' },
+  { id: '46', name: '得意脸', url: '/avatars/presets/avatar-46.svg', category: '可爱表情' },
 
-  // 简约纯色 - 使用 initials 风格配合柔和色彩
-  { id: '47', name: '樱花粉', url: 'https://api.dicebear.com/7.x/initials/svg?seed=A&backgroundColor=ffb7c5&textColor=ffffff&fontSize=40', category: '简约纯色' },
-  { id: '48', name: '天空蓝', url: 'https://api.dicebear.com/7.x/initials/svg?seed=B&backgroundColor=87ceeb&textColor=ffffff&fontSize=40', category: '简约纯色' },
-  { id: '49', name: '薄荷绿', url: 'https://api.dicebear.com/7.x/initials/svg?seed=C&backgroundColor=98fb98&textColor=2e8b57&fontSize=40', category: '简约纯色' },
-  { id: '50', name: '薰衣草紫', url: 'https://api.dicebear.com/7.x/initials/svg?seed=D&backgroundColor=e6e6fa&textColor=9370db&fontSize=40', category: '简约纯色' },
-  { id: '51', name: '蜜桃橙', url: 'https://api.dicebear.com/7.x/initials/svg?seed=E&backgroundColor=ffdab9&textColor=ff8c00&fontSize=40', category: '简约纯色' },
-  { id: '52', name: '柠檬黄', url: 'https://api.dicebear.com/7.x/initials/svg?seed=F&backgroundColor=fffacd&textColor=daa520&fontSize=40', category: '简约纯色' },
+  // 简约纯色
+  { id: '47', name: '樱花粉', url: '/avatars/presets/avatar-47.svg', category: '简约纯色' },
+  { id: '48', name: '天空蓝', url: '/avatars/presets/avatar-48.svg', category: '简约纯色' },
+  { id: '49', name: '薄荷绿', url: '/avatars/presets/avatar-49.svg', category: '简约纯色' },
+  { id: '50', name: '薰衣草紫', url: '/avatars/presets/avatar-50.svg', category: '简约纯色' },
+  { id: '51', name: '蜜桃橙', url: '/avatars/presets/avatar-51.svg', category: '简约纯色' },
+  { id: '52', name: '柠檬黄', url: '/avatars/presets/avatar-52.svg', category: '简约纯色' },
 ];
 
 const AvatarSelector: React.FC<AvatarSelectorProps> = ({
@@ -124,12 +124,11 @@ const AvatarSelector: React.FC<AvatarSelectorProps> = ({
     setIsOpen(false);
   };
 
-  // 生成默认头像URL
+  // 生成默认头像URL - 使用内联SVG避免外部API依赖
   const getDefaultAvatarUrl = () => {
-    if (userName) {
-      return `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(userName)}&backgroundColor=4F46E5&textColor=ffffff&fontSize=40`;
-    }
-    return 'https://api.dicebear.com/7.x/initials/svg?seed=User&backgroundColor=4F46E5&textColor=ffffff&fontSize=40';
+    const char = userName ? userName.trim().charAt(0).toUpperCase() : 'U';
+    const svg = `<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\"><rect width=\"100\" height=\"100\" fill=\"%234F46E5\"/><text x=\"50\" y=\"50\" dominant-baseline=\"central\" text-anchor=\"middle\" fill=\"white\" font-size=\"40\" font-family=\"Arial, sans-serif\">${char}</text></svg>`;
+    return `data:image/svg+xml;utf8,${svg}`;
   };
 
   // AI生成头像预设模板

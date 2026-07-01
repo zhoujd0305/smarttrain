@@ -74,10 +74,11 @@ export interface Course {
 export interface Question {
   id: string;
   text: string;
-  type: 'single_choice' | 'true_false' | 'fill_in_the_blank';
-  options: string[]; // Empty for fill_in_the_blank
-  correctAnswer: string; // The text of the correct option OR the answer for the blank
+  type: 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_in_the_blank_single' | 'fill_in_the_blank_multi' | 'short_answer';
+  options: string[]; // Empty for fill_in_the_blank_single / fill_in_the_blank_multi / short_answer
+  correctAnswer: string; // The text of the correct option OR the answer(s) for the blank(s)
   analysis?: string; // Detailed explanation for the question
+  score?: number;
 }
 
 export interface Exam {
@@ -87,7 +88,7 @@ export interface Exam {
   questionBankId?: string; // 关联的题库ID
   score?: number;
   totalQuestions: number;
-  status: 'pending' | 'completed' | 'draft' | 'failed'; // Added failed status
+  status: 'pending' | 'completed' | 'draft' | 'failed' | 'published'; // Added failed status
   dateCompleted?: string;
   createdAt?: string; // 创建时间
   questions?: Question[]; // The actual content of the exam
@@ -102,6 +103,12 @@ export interface Exam {
   derivedStatus?: string; // 派生状态（如"In Progress"）
   userStatus?: string; // 用户考试状态（如"pending", "completed", "failed"）
   passed?: boolean; // 是否通过考试
+
+  // 手动上传考卷相关字段
+  examPaperType?: 'online' | 'manual_upload';
+  pdfUrl?: string | null;
+  scoreReleaseMode?: 'immediate' | 'manual_review';
+  scoreReviewStatus?: 'pending' | 'approved' | 'rejected' | null;
 }
 
 // 新增 ExamResult 接口，用于存储每个用户的考试结果
@@ -114,6 +121,15 @@ export interface ExamResult {
   attemptsUsed: number;
   dateCompleted?: string;
   exam?: Exam; // 关联的考试模板
+
+  // 成绩审核相关字段
+  reviewStatus?: 'pending' | 'approved' | 'rejected' | null;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  reviewComment?: string | null;
+  manualScore?: number | null;
+  answers?: Record<string, string>;
+  durationUsed?: number;
 }
 
 export interface ChatMessage {

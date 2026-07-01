@@ -17,6 +17,7 @@ import fillBlankGradingService from '../services/FillBlankGradingService';
 import { io } from '../app';
 import sequelize from '../models/index';
 import { logDataModification } from '../utils/systemLog';
+import { toBackendType, toFrontendType } from '../utils/questionTypeMapping';
 
 interface AuthRequest extends Request {
   user?: any;
@@ -93,7 +94,31 @@ export class ExamController {
         console.error('ExamController.createExam - Validation error:', errorMessage);
         return res.status(400).json({ message: errorMessage, error: errorMessage });
       }
-      
+
+      // Validate exam paper type
+      if (examData.examPaperType && !['online', 'manual_upload'].includes(examData.examPaperType)) {
+        const errorMessage = 'examPaperType must be "online" or "manual_upload"';
+        return res.status(400).json({ message: errorMessage, error: errorMessage });
+      }
+
+      // Validate score release mode
+      if (examData.scoreReleaseMode && !['immediate', 'manual_review'].includes(examData.scoreReleaseMode)) {
+        const errorMessage = 'scoreReleaseMode must be "immediate" or "manual_review"';
+        return res.status(400).json({ message: errorMessage, error: errorMessage });
+      }
+
+      // Check if manual upload requires pdfUrl
+      if (examData.examPaperType === 'manual_upload' && !examData.pdfUrl) {
+        const errorMessage = 'pdfUrl is required for manual_upload exam paper type';
+        return res.status(400).json({ message: errorMessage, error: errorMessage });
+      }
+
+      // Check if questions contain short_answer, force manual_review
+      const hasShortAnswer = questions?.some((q: any) => q.type === 'short_answer' || q.type === 'essay');
+      if (hasShortAnswer) {
+        examData.scoreReleaseMode = 'manual_review';
+      }
+
       // 3. Process exam data
       const processedExamData = {
         ...examData,
@@ -121,8 +146,7 @@ export class ExamController {
           const questionsWithExamId = questions.map((q: any) => ({
             examId: exam.id,
             questionContent: q.text,
-            questionType: q.type === 'single_choice' ? 'single' : 
-                          q.type === 'true_false' ? 'judgment' : 'fill',
+            questionType: toBackendType(q.type),
             options: q.options || [],
             correctAnswer: q.correctAnswer,
             score: q.score || 10,
@@ -147,10 +171,7 @@ export class ExamController {
         return {
           id: questionData.id,
           text: questionData.questionContent, // Map to front-end expected field name
-          type: questionData.questionType === 'single' ? 'single_choice' : 
-                questionData.questionType === 'judgment' ? 'true_false' : 
-                questionData.questionType === 'fill' ? 'fill_in_the_blank' : 
-                questionData.questionType,
+          type: toFrontendType(questionData.questionType),
           options: questionData.options || [],
           correctAnswer: questionData.correctAnswer,
           analysis: questionData.analysis || ''
@@ -279,11 +300,7 @@ export class ExamController {
             const formattedQuestion = {
               id: questionData.id,
               text: questionData.questionContent, // Map to front-end expected field name
-              type: questionData.questionType === 'single' ? 'single_choice' : 
-                    questionData.questionType === 'judgment' ? 'true_false' : 
-                    questionData.questionType === 'fill' ? 'fill_in_the_blank' : 
-                    questionData.questionType === 'multiple' ? 'multiple_choice' : 
-                    questionData.questionType,
+              type: toFrontendType(questionData.questionType),
               options: questionData.options || [],
               // Only include correctAnswer and analysis for admins
               ...(isAdmin && { correctAnswer: questionData.correctAnswer }),
@@ -384,11 +401,7 @@ export class ExamController {
         return {
           id: questionData.id,
           text: questionData.questionContent, // Map to front-end expected field name
-          type: questionData.questionType === 'single' ? 'single_choice' : 
-                questionData.questionType === 'judgment' ? 'true_false' : 
-                questionData.questionType === 'fill' ? 'fill_in_the_blank' : 
-                questionData.questionType === 'multiple' ? 'multiple_choice' : 
-                questionData.questionType,
+          type: toFrontendType(questionData.questionType),
           options: questionData.options || [],
           correctAnswer: questionData.correctAnswer,
           explanation: questionData.analysis || '',
@@ -450,7 +463,28 @@ export class ExamController {
       if (examData.dateCompleted !== undefined) {
         processedExamData.dateCompleted = examData.dateCompleted ? parseBeijingTime(examData.dateCompleted) : null;
       }
-      
+
+      // Validate exam paper type
+      if (examData.examPaperType && !['online', 'manual_upload'].includes(examData.examPaperType)) {
+        return res.status(400).json({ message: 'examPaperType must be "online" or "manual_upload"' });
+      }
+
+      // Validate score release mode
+      if (examData.scoreReleaseMode && !['immediate', 'manual_review'].includes(examData.scoreReleaseMode)) {
+        return res.status(400).json({ message: 'scoreReleaseMode must be "immediate" or "manual_review"' });
+      }
+
+      // Check if manual upload requires pdfUrl
+      if (examData.examPaperType === 'manual_upload' && !examData.pdfUrl) {
+        return res.status(400).json({ message: 'pdfUrl is required for manual_upload exam paper type' });
+      }
+
+      // Check if questions contain short_answer, force manual_review
+      const hasShortAnswer = questions?.some((q: any) => q.type === 'short_answer' || q.type === 'essay');
+      if (hasShortAnswer) {
+        processedExamData.scoreReleaseMode = 'manual_review';
+      }
+
       await exam.update(processedExamData);
       
       // Check if status changed to pending from another status
@@ -466,9 +500,7 @@ export class ExamController {
           const questionsWithExamId = questions.map((q: any) => ({
             examId: exam.id,
             questionContent: q.text,
-            questionType: q.type === 'single_choice' ? 'single' : 
-                          q.type === 'multiple_choice' ? 'multiple' : 
-                          q.type === 'true_false' ? 'judgment' : 'fill',
+            questionType: toBackendType(q.type),
             options: q.options || [],
             correctAnswer: q.correctAnswer,
             score: q.score || 10,
@@ -517,11 +549,7 @@ export class ExamController {
         return {
           id: questionData.id,
           text: questionData.questionContent, // Map to front-end expected field name
-          type: questionData.questionType === 'single' ? 'single_choice' :
-                questionData.questionType === 'judgment' ? 'true_false' :
-                questionData.questionType === 'fill' ? 'fill_in_the_blank' :
-                questionData.questionType === 'multiple' ? 'multiple_choice' :
-                questionData.questionType,
+          type: toFrontendType(questionData.questionType),
           options: questionData.options || [],
           correctAnswer: questionData.correctAnswer,
           explanation: questionData.analysis || '',
@@ -668,37 +696,146 @@ export class ExamController {
       const questions = await Question.findAll({ where: { examId: exam.id } });
       
       // 2. 计算成绩 - 未作答题目按0分处理
-      let correctAnswers = 0;
-      questions.forEach((question) => {
-        // 获取用户答案，使用question.id作为键
+      // 支持5种题型：单选、多选、判断、单空填空、多空填空
+      let totalEarnedScore = 0;
+      let totalMaxScore = 0;
+      let correctAnswers = 0; // 答对题数（整题全对才计数，用于报告统计）
+
+      const { parseCorrectAnswer } = require('../utils/questionTypeMapping');
+
+      // 手动上传考卷使用字符串匹配判分（忽略大小写、空格、常见分隔符和标点）
+      const normalizeAnswerForMatch = (answer: string): string => {
+        return (answer || '')
+          .toLowerCase()
+          .replace(/[\s,;|/\\、，；｜／＼\-（）()\[\]]+/g, '')
+          .replace(/[.!?。！？]/g, '')
+          .trim();
+      };
+
+      for (const question of questions) {
         const userAnswer = answers[question.id];
-        
-        // 根据题型选择批改策略
-        if (question.questionType === 'fill') {
-          // 填空题使用AI语义批改
-          const gradingResult = fillBlankGradingService.compareAnswers(
-            userAnswer,
-            question.correctAnswer,
-            {
-              threshold: 0.85, // 相似度阈值
-              enableSemanticGrading: true
-            }
-          );
-          
-          if (gradingResult.isMatch) {
-            correctAnswers++;
+        const maxScore = question.score || 10;
+        totalMaxScore += maxScore;
+
+        let earnedScore = 0;
+        let isFullyCorrect = false;
+
+        if (exam.examPaperType === 'manual_upload') {
+          if (question.questionType === 'essay') {
+            // 简答题保留人工审核
+            earnedScore = 0;
+            isFullyCorrect = false;
+          } else {
+            const normalizedCorrect = normalizeAnswerForMatch(String(question.correctAnswer || ''));
+            const normalizedUser = normalizeAnswerForMatch(String(userAnswer || ''));
+            isFullyCorrect = normalizedCorrect.length > 0 && normalizedCorrect === normalizedUser;
+            earnedScore = isFullyCorrect ? maxScore : 0;
           }
         } else {
-          // 其他题型（单选、多选、判断）保持精确匹配
-          if (userAnswer === question.correctAnswer) {
-            correctAnswers++;
+          switch (question.questionType) {
+          case 'single':
+          case 'judgment': {
+            isFullyCorrect = userAnswer === question.correctAnswer;
+            earnedScore = isFullyCorrect ? maxScore : 0;
+            break;
+          }
+
+          case 'multiple': {
+            const parsed = parseCorrectAnswer(question.correctAnswer);
+            const correctSet = new Set((parsed.values || []) as string[]);
+            let userSet: Set<string>;
+            if (Array.isArray(userAnswer)) {
+              userSet = new Set(userAnswer.map(String));
+            } else if (typeof userAnswer === 'string' && userAnswer.startsWith('[')) {
+              try {
+                const parsedUser = JSON.parse(userAnswer);
+                userSet = new Set(Array.isArray(parsedUser) ? parsedUser.map(String) : [userAnswer]);
+              } catch {
+                userSet = new Set([userAnswer]);
+              }
+            } else {
+              userSet = new Set(([userAnswer] as any[]).filter(Boolean).map(String));
+            }
+            isFullyCorrect = correctSet.size === userSet.size && [...correctSet].every(v => userSet.has(v));
+            earnedScore = isFullyCorrect ? maxScore : 0;
+            break;
+          }
+
+          case 'fill': {
+            const gradingResult = fillBlankGradingService.compareAnswers(
+              userAnswer,
+              question.correctAnswer,
+              { threshold: 0.85, enableSemanticGrading: true }
+            );
+            isFullyCorrect = gradingResult.isMatch;
+            earnedScore = isFullyCorrect ? maxScore : 0;
+            break;
+          }
+
+          case 'fill_multi': {
+            const parsed = parseCorrectAnswer(question.correctAnswer);
+            const correctArr = parsed.values || [];
+            let userArr: string[];
+            if (Array.isArray(userAnswer)) {
+              userArr = userAnswer.map(String);
+            } else if (typeof userAnswer === 'string' && userAnswer.startsWith('[')) {
+              try {
+                const parsedUser = JSON.parse(userAnswer);
+                userArr = Array.isArray(parsedUser) ? parsedUser.map(String) : [userAnswer];
+              } catch {
+                userArr = [userAnswer];
+              }
+            } else {
+              userArr = [userAnswer || ''];
+            }
+
+            let correctBlankCount = 0;
+            for (let i = 0; i < correctArr.length; i++) {
+              const result = fillBlankGradingService.compareAnswers(
+                userArr[i] || '',
+                correctArr[i],
+                { threshold: 0.85, enableSemanticGrading: true }
+              );
+              if (result.isMatch) correctBlankCount++;
+            }
+
+            earnedScore = correctArr.length > 0
+              ? (correctBlankCount / correctArr.length) * maxScore
+              : 0;
+            isFullyCorrect = earnedScore === maxScore;
+            break;
+          }
+
+          case 'essay': {
+            // 简答题需要人工判分，自动批改阶段得0分
+            earnedScore = 0;
+            isFullyCorrect = false;
+            break;
+          }
+
+          default: {
+            isFullyCorrect = userAnswer === question.correctAnswer;
+            earnedScore = isFullyCorrect ? maxScore : 0;
           }
         }
-      });
-      
-      const score = (correctAnswers / questions.length) * 100;
-      const passed = score >= exam.passingScore;
-      
+      }
+
+      totalEarnedScore += earnedScore;
+        if (isFullyCorrect) correctAnswers++;
+      }
+
+      let score = totalMaxScore > 0 ? (totalEarnedScore / totalMaxScore) * 100 : 0;
+      let passed = score >= exam.passingScore;
+
+      // 判断是否有人工审核模式
+      const isManualReview = exam.scoreReleaseMode === 'manual_review';
+      const hasShortAnswer = questions.some((q: any) => q.questionType === 'essay');
+
+      // 如果处于人工审核模式，成绩暂不生效，标记为待审核
+      if (isManualReview || hasShortAnswer) {
+        passed = false; // 等待人工审核后才确定是否通过
+      }
+
       // 3. 在事务中查找并锁定用户的考试结果记录，防止并发提交导致重复积分。
       // SELECT FOR UPDATE 确保并发请求串行执行，wasPassed 读取准确。
       // exam_results 表的 uk_exam_results_exam_user 唯一约束 + PointService 的
@@ -719,21 +856,31 @@ export class ExamController {
         if (examResult) {
           // 更新现有记录，不重复增加考试次数（已在startExam或consumeExamAttempt中增加）
           await examResult.update({
-            score,
+            score: isManualReview || hasShortAnswer ? 0 : score,
             isPassed: passed,
             answers: answers, // 保存用户的答案
-            durationUsed: durationUsed || 0 // 保存考试用时（秒）
+            durationUsed: durationUsed || 0, // 保存考试用时（秒）
+            reviewStatus: isManualReview || hasShortAnswer ? 'pending' : null,
+            reviewedAt: null,
+            reviewedBy: null,
+            reviewComment: null,
+            manualScore: null
           }, { transaction: t });
         } else {
           // 创建新记录，设置尝试次数为1（首次提交）
           examResult = await ExamResult.create({
             examId: exam.id,
             userId: req.user?.id,
-            score,
+            score: isManualReview || hasShortAnswer ? 0 : score,
             isPassed: passed,
             attemptNumber: 1,
             answers: answers, // 保存用户的答案
-            durationUsed: durationUsed || 0 // 保存考试用时（秒）
+            durationUsed: durationUsed || 0, // 保存考试用时（秒）
+            reviewStatus: isManualReview || hasShortAnswer ? 'pending' : null,
+            reviewedAt: null,
+            reviewedBy: null,
+            reviewComment: null,
+            manualScore: null
           }, { transaction: t });
         }
 
@@ -743,9 +890,9 @@ export class ExamController {
         throw error;
       }
 
-      // 4. 考试通过时发放积分（只有首次通过时发放）
+      // 4. 考试通过时发放积分（只有首次通过时发放，且非人工审核模式）
       console.log(`[ExamController] submitExam: passed=${passed}, wasPassed=${wasPassed}, examId=${exam.id}, userId=${req.user?.id}`);
-      if (passed && !wasPassed) {
+      if (passed && !wasPassed && !isManualReview && !hasShortAnswer) {
         console.log(`[ExamController] Awarding points for exam completion`);
         try {
           await pointService.earnPointsForExamCompletion(
@@ -762,10 +909,13 @@ export class ExamController {
         console.log(`[ExamController] Exam not passed, no points awarded`);
       } else if (wasPassed) {
         console.log(`[ExamController] Exam already passed before, no points awarded`);
+      } else if (isManualReview || hasShortAnswer) {
+        console.log(`[ExamController] Manual review mode, points will be awarded after review`);
       }
 
       // 5. 考试通过后生成AI学习报告（异步执行，不阻塞响应）
-      if (passed && req.user?.id) {
+      // 人工审核模式下暂不生成报告，审核通过后再生成
+      if (passed && req.user?.id && !isManualReview && !hasShortAnswer) {
         console.log(`[ExamController] Triggering AI learning report generation`);
         // 捕获所有需要的变量
         const userId = req.user.id;
@@ -828,12 +978,16 @@ export class ExamController {
       );
 
       res.status(200).json({
-        message: 'Exam submitted successfully',
+        message: isManualReview || hasShortAnswer
+          ? '考试提交成功，成绩正在审核中，请耐心等待'
+          : 'Exam submitted successfully',
         examResult: {
           ...examResult.toJSON(),
           exam: exam.toJSON(),
           remainingAttempts,
-          allowedAttempts: exam.allowedAttempts
+          allowedAttempts: exam.allowedAttempts,
+          reviewStatus: examResult.reviewStatus,
+          isPendingReview: isManualReview || hasShortAnswer
         },
         score,
         passed,
@@ -970,17 +1124,13 @@ export class ExamController {
         return {
           id: questionData.id,
           text: questionData.questionContent, // Map to front-end expected field name
-          type: questionData.questionType === 'single' ? 'single_choice' : 
-                questionData.questionType === 'judgment' ? 'true_false' : 
-                questionData.questionType === 'fill' ? 'fill_in_the_blank' : 
-                questionData.questionType === 'multiple' ? 'multiple_choice' : 
-                questionData.questionType,
+          type: toFrontendType(questionData.questionType),
           options: questionData.options || [],
           correctAnswer: questionData.correctAnswer,
           analysis: questionData.analysis || ''
         };
       });
-      
+
       // 返回包含完整信息的考试结果，确保包含所有需要的字段
       const responseData = {
         ...examResult.toJSON(),
@@ -1111,11 +1261,7 @@ export class ExamController {
         return {
           id: questionData.id,
           text: questionData.questionContent,
-          type: questionData.questionType === 'single' ? 'single_choice' : 
-                questionData.questionType === 'judgment' ? 'true_false' : 
-                questionData.questionType === 'fill' ? 'fill_in_the_blank' :
-                questionData.questionType === 'multiple' ? 'multiple_choice' :
-                questionData.questionType,
+          type: toFrontendType(questionData.questionType),
           options: questionData.options || [],
           correctAnswer: questionData.correctAnswer,
           analysis: questionData.analysis || ''
@@ -1150,7 +1296,11 @@ export class ExamController {
         attemptsUsed: examResult.attemptNumber,
         remainingAttempts: remainingAttempts,
         allowedAttempts: exam.allowedAttempts,
-        userStatus: examResult.isPassed ? 'completed' : 'pending'
+        userStatus: examResult.isPassed ? 'completed' : 'pending',
+        examPaperType: exam.examPaperType,
+        pdfUrl: exam.pdfUrl,
+        scoreReleaseMode: exam.scoreReleaseMode,
+        reviewStatus: examResult.reviewStatus
       });
     } catch (error: any) {
       await transaction.rollback();
@@ -1173,18 +1323,20 @@ export class ExamController {
         questionCount, 
         courseId,
         countChoice = 0,
+        countMultipleChoice = 0,
         countTrueFalse = 0,
-        countFillInBlank = 0
+        countFillInBlank = 0,
+        countFillInBlankMulti = 0
       } = req.body;
-      
+
       // Validate required parameters
       if (!courseContent && !courseId) {
         clearTimeout(timeout);
         return res.status(400).json({ message: 'Either courseContent or courseId is required' });
       }
-      
+
       // Calculate total questions if not provided
-      const totalQuestions = countChoice + countTrueFalse + countFillInBlank;
+      const totalQuestions = countChoice + countMultipleChoice + countTrueFalse + countFillInBlank + countFillInBlankMulti;
       if (totalQuestions === 0) {
         clearTimeout(timeout);
         return res.status(400).json({ message: 'At least one question count must be greater than 0' });
@@ -1341,7 +1493,16 @@ export class ExamController {
         console.log('Single choice questions generated:', singleChoiceQuestions.length);
         allGeneratedQuestions.push(...singleChoiceQuestions);
       }
-      
+
+      if (countMultipleChoice > 0) {
+        console.log('Generating', countMultipleChoice, 'multiple choice questions...');
+        const multipleChoicePrompt = llmService.generatePrompt(chunks, 'multiple_choice', countMultipleChoice);
+        console.log('Multiple choice prompt length:', multipleChoicePrompt.length);
+        const multipleChoiceQuestions = await llmService.generateQuestions(multipleChoicePrompt, 'multiple_choice', countMultipleChoice);
+        console.log('Multiple choice questions generated:', multipleChoiceQuestions.length);
+        allGeneratedQuestions.push(...multipleChoiceQuestions);
+      }
+
       if (countTrueFalse > 0) {
         console.log('Generating', countTrueFalse, 'true/false questions...');
         const trueFalsePrompt = llmService.generatePrompt(chunks, 'true_false', countTrueFalse);
@@ -1350,14 +1511,23 @@ export class ExamController {
         console.log('True/false questions generated:', trueFalseQuestions.length);
         allGeneratedQuestions.push(...trueFalseQuestions);
       }
-      
+
       if (countFillInBlank > 0) {
-        console.log('Generating', countFillInBlank, 'fill-in-the-blank questions...');
+        console.log('Generating', countFillInBlank, 'single blank fill-in-the-blank questions...');
         const fillInBlankPrompt = llmService.generatePrompt(chunks, 'fill_in_the_blank', countFillInBlank);
         console.log('Fill-in-the-blank prompt length:', fillInBlankPrompt.length);
         const fillInBlankQuestions = await llmService.generateQuestions(fillInBlankPrompt, 'fill_in_the_blank', countFillInBlank);
         console.log('Fill-in-the-blank questions generated:', fillInBlankQuestions.length);
         allGeneratedQuestions.push(...fillInBlankQuestions);
+      }
+
+      if (countFillInBlankMulti > 0) {
+        console.log('Generating', countFillInBlankMulti, 'multi blank fill-in-the-blank questions...');
+        const fillInBlankMultiPrompt = llmService.generatePrompt(chunks, 'fill_in_the_blank_multi', countFillInBlankMulti);
+        console.log('Multi blank fill-in-the-blank prompt length:', fillInBlankMultiPrompt.length);
+        const fillInBlankMultiQuestions = await llmService.generateQuestions(fillInBlankMultiPrompt, 'fill_in_the_blank_multi', countFillInBlankMulti);
+        console.log('Multi blank fill-in-the-blank questions generated:', fillInBlankMultiQuestions.length);
+        allGeneratedQuestions.push(...fillInBlankMultiQuestions);
       }
       
       console.log('Total questions generated:', allGeneratedQuestions.length);
@@ -1506,17 +1676,13 @@ export class ExamController {
         return {
           id: questionData.id,
           text: questionData.questionContent, // Map to front-end expected field name
-          type: questionData.questionType === 'single' ? 'single_choice' : 
-                questionData.questionType === 'judgment' ? 'true_false' : 
-                questionData.questionType === 'fill' ? 'fill_in_the_blank' : 
-                questionData.questionType === 'multiple' ? 'multiple_choice' : 
-                questionData.questionType,
+          type: toFrontendType(questionData.questionType),
           options: questionData.options || [],
           correctAnswer: questionData.correctAnswer,
           analysis: questionData.analysis || ''
         };
       });
-      
+
       // Calculate exam status based on exam status and deadline
       const now = new Date();
       // Ensure deadline is a Date object
@@ -2856,6 +3022,320 @@ export class ExamController {
     } catch (error: any) {
       console.error('Error in getUserLearningReports:', error);
       res.status(500).json({ message: 'Failed to get learning reports', error: error.message });
+    }
+  }
+
+  // ===== 成绩审核相关 API =====
+
+  /**
+   * 获取考试下待审核的成绩列表
+   */
+  async getPendingReviews(req: AuthRequest, res: Response) {
+    try {
+      const examId = req.params.id;
+      const isAdmin = req.user?.role === 'ADMIN' || req.user?.role === 'ENTERPRISE_ADMIN';
+
+      if (!isAdmin) {
+        return res.status(403).json({ message: 'Permission denied' });
+      }
+
+      const exam = await Exam.findByPk(examId);
+      if (!exam) {
+        return res.status(404).json({ message: 'Exam not found' });
+      }
+
+      const pendingResults = await ExamResult.findAll({
+        where: {
+          examId,
+          reviewStatus: 'pending'
+        },
+        include: [{
+          model: User,
+          as: 'user',
+          attributes: ['id', 'name', 'email', 'department', 'avatar']
+        }]
+      });
+
+      // 获取题目用于展示正确答案
+      const questions = await Question.findAll({ where: { examId } });
+      const formattedQuestions = questions.map(q => ({
+        id: q.id,
+        text: q.questionContent,
+        type: toFrontendType(q.questionType),
+        options: q.options || [],
+        correctAnswer: q.correctAnswer,
+        analysis: q.analysis || '',
+        score: q.score || 10
+      }));
+
+      const formattedResults = pendingResults.map(result => {
+        const resultData = result.toJSON();
+        return {
+          ...resultData,
+          user: resultData.user || null,
+          questions: formattedQuestions
+        };
+      });
+
+      res.status(200).json({
+        message: 'Pending reviews retrieved successfully',
+        examId,
+        pendingCount: formattedResults.length,
+        results: formattedResults
+      });
+    } catch (error: any) {
+      console.error('Error in getPendingReviews:', error);
+      res.status(500).json({ message: 'Failed to get pending reviews', error: error.message });
+    }
+  }
+
+  /**
+   * 批量审核成绩
+   */
+  async reviewScores(req: AuthRequest, res: Response) {
+    const t = await sequelize.transaction();
+    try {
+      const examId = req.params.id;
+      const isAdmin = req.user?.role === 'ADMIN' || req.user?.role === 'ENTERPRISE_ADMIN';
+
+      if (!isAdmin) {
+        await t.rollback();
+        return res.status(403).json({ message: 'Permission denied' });
+      }
+
+      const { reviews } = req.body;
+      if (!Array.isArray(reviews) || reviews.length === 0) {
+        await t.rollback();
+        return res.status(400).json({ message: 'reviews must be a non-empty array' });
+      }
+
+      const exam = await Exam.findByPk(examId, { transaction: t });
+      if (!exam) {
+        await t.rollback();
+        return res.status(404).json({ message: 'Exam not found' });
+      }
+
+      const reviewedResults = [];
+
+      for (const review of reviews) {
+        const { resultId, status, manualScore, comment } = review;
+
+        if (!resultId || !['approved', 'rejected'].includes(status)) {
+          continue;
+        }
+
+        const examResult = await ExamResult.findOne({
+          where: { id: resultId, examId },
+          transaction: t,
+          lock: t.LOCK.UPDATE
+        });
+
+        if (!examResult || examResult.reviewStatus !== 'pending') {
+          continue;
+        }
+
+        const finalScore = manualScore !== undefined ? manualScore : examResult.score;
+        const isPassed = finalScore >= exam.passingScore;
+
+        await examResult.update({
+          reviewStatus: status,
+          reviewedBy: req.user?.id,
+          reviewedAt: new Date(),
+          reviewComment: comment || null,
+          manualScore: manualScore !== undefined ? manualScore : null,
+          score: finalScore,
+          isPassed: status === 'approved' ? isPassed : false
+        }, { transaction: t });
+
+        reviewedResults.push({
+          resultId,
+          status,
+          finalScore,
+          isPassed: status === 'approved' ? isPassed : false
+        });
+
+        // 审核通过后发放积分
+        if (status === 'approved' && isPassed) {
+          try {
+            await pointService.earnPointsForExamCompletion(
+              examResult.userId,
+              examId,
+              Math.round(finalScore),
+              exam.passingScore,
+              exam.title
+            );
+          } catch (pointError) {
+            console.error('Failed to award points after review:', pointError);
+          }
+        }
+      }
+
+      await t.commit();
+
+      await logDataModification(
+        req,
+        'EXAM_REVIEW',
+        'EXAM',
+        examId,
+        exam.title,
+        {
+          newValue: { reviewedCount: reviewedResults.length, results: reviewedResults }
+        }
+      );
+
+      res.status(200).json({
+        message: 'Scores reviewed successfully',
+        reviewedCount: reviewedResults.length,
+        results: reviewedResults
+      });
+    } catch (error: any) {
+      await t.rollback();
+      console.error('Error in reviewScores:', error);
+      res.status(500).json({ message: 'Failed to review scores', error: error.message });
+    }
+  }
+
+  /**
+   * 一键审核所有待审核成绩
+   */
+  async reviewAllScores(req: AuthRequest, res: Response) {
+    const t = await sequelize.transaction();
+    try {
+      const examId = req.params.id;
+      const isAdmin = req.user?.role === 'ADMIN' || req.user?.role === 'ENTERPRISE_ADMIN';
+
+      if (!isAdmin) {
+        await t.rollback();
+        return res.status(403).json({ message: 'Permission denied' });
+      }
+
+      const { status, comment } = req.body;
+      if (!['approved', 'rejected'].includes(status)) {
+        await t.rollback();
+        return res.status(400).json({ message: 'status must be "approved" or "rejected"' });
+      }
+
+      const exam = await Exam.findByPk(examId, { transaction: t });
+      if (!exam) {
+        await t.rollback();
+        return res.status(404).json({ message: 'Exam not found' });
+      }
+
+      const pendingResults = await ExamResult.findAll({
+        where: { examId, reviewStatus: 'pending' },
+        transaction: t,
+        lock: t.LOCK.UPDATE
+      });
+
+      const reviewedResults = [];
+
+      for (const examResult of pendingResults) {
+        const finalScore = examResult.score || 0;
+        const isPassed = finalScore >= exam.passingScore;
+
+        await examResult.update({
+          reviewStatus: status,
+          reviewedBy: req.user?.id,
+          reviewedAt: new Date(),
+          reviewComment: comment || null,
+          isPassed: status === 'approved' ? isPassed : false
+        }, { transaction: t });
+
+        reviewedResults.push({
+          resultId: examResult.id,
+          status,
+          finalScore,
+          isPassed: status === 'approved' ? isPassed : false
+        });
+
+        // 审核通过后发放积分
+        if (status === 'approved' && isPassed) {
+          try {
+            await pointService.earnPointsForExamCompletion(
+              examResult.userId,
+              examId,
+              Math.round(finalScore),
+              exam.passingScore,
+              exam.title
+            );
+          } catch (pointError) {
+            console.error('Failed to award points after review:', pointError);
+          }
+        }
+      }
+
+      await t.commit();
+
+      await logDataModification(
+        req,
+        'EXAM_REVIEW_ALL',
+        'EXAM',
+        examId,
+        exam.title,
+        {
+          newValue: { reviewedCount: reviewedResults.length, status }
+        }
+      );
+
+      res.status(200).json({
+        message: 'All pending scores reviewed successfully',
+        reviewedCount: reviewedResults.length,
+        status,
+        results: reviewedResults
+      });
+    } catch (error: any) {
+      await t.rollback();
+      console.error('Error in reviewAllScores:', error);
+      res.status(500).json({ message: 'Failed to review all scores', error: error.message });
+    }
+  }
+
+  /**
+   * 获取已审核的成绩列表
+   */
+  async getReviewedScores(req: AuthRequest, res: Response) {
+    try {
+      const examId = req.params.id;
+      const isAdmin = req.user?.role === 'ADMIN' || req.user?.role === 'ENTERPRISE_ADMIN';
+
+      if (!isAdmin) {
+        return res.status(403).json({ message: 'Permission denied' });
+      }
+
+      const exam = await Exam.findByPk(examId);
+      if (!exam) {
+        return res.status(404).json({ message: 'Exam not found' });
+      }
+
+      const reviewedResults = await ExamResult.findAll({
+        where: {
+          examId,
+          reviewStatus: { [Op.ne]: null }
+        },
+        include: [{
+          model: User,
+          as: 'user',
+          attributes: ['id', 'name', 'email', 'department', 'avatar']
+        }]
+      });
+
+      const formattedResults = reviewedResults.map(result => {
+        const resultData = result.toJSON();
+        return {
+          ...resultData,
+          user: resultData.user || null
+        };
+      });
+
+      res.status(200).json({
+        message: 'Reviewed scores retrieved successfully',
+        examId,
+        reviewedCount: formattedResults.length,
+        results: formattedResults
+      });
+    } catch (error: any) {
+      console.error('Error in getReviewedScores:', error);
+      res.status(500).json({ message: 'Failed to get reviewed scores', error: error.message });
     }
   }
 }

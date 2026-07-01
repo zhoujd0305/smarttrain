@@ -7,7 +7,7 @@ class Question extends Model {
   public examId!: string | null;
   public questionBankId!: string | null;
   public questionContent!: string;
-  public questionType!: 'single' | 'multiple' | 'judgment' | 'fill' | 'essay';
+  public questionType!: 'single' | 'multiple' | 'judgment' | 'fill' | 'fill_multi' | 'essay';
   public options!: string[];
   public correctAnswer!: string;
   public score!: number;
@@ -49,7 +49,7 @@ Question.init(
       field: 'question_content'
     },
     questionType: {
-      type: DataTypes.ENUM('single', 'multiple', 'judgment', 'fill', 'essay'),
+      type: DataTypes.ENUM('single', 'multiple', 'judgment', 'fill', 'fill_multi', 'essay'),
       allowNull: false,
       field: 'question_type'
     },

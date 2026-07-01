@@ -20,6 +20,10 @@ class Exam extends Model {
   public isDeleted!: boolean;
   public deletedAt!: Date | null;
   public requireCourseCompletion!: boolean;
+  public examPaperType!: 'online' | 'manual_upload';
+  public pdfUrl!: string | null;
+  public scoreReleaseMode!: 'immediate' | 'manual_review';
+  public scoreReviewStatus!: 'pending' | 'approved' | 'rejected' | null;
   // Temporarily removed department field until it's properly added to the database
   // public department!: string | null;
   public readonly createdAt!: Date;
@@ -129,6 +133,30 @@ Exam.init(
         key: 'id',
       },
       onDelete: 'SET NULL'
+    },
+    examPaperType: {
+      type: DataTypes.ENUM('online', 'manual_upload'),
+      allowNull: false,
+      defaultValue: 'online',
+      field: 'exam_paper_type'
+    },
+    pdfUrl: {
+      type: DataTypes.STRING(500),
+      allowNull: true,
+      defaultValue: null,
+      field: 'pdf_url'
+    },
+    scoreReleaseMode: {
+      type: DataTypes.ENUM('immediate', 'manual_review'),
+      allowNull: false,
+      defaultValue: 'immediate',
+      field: 'score_release_mode'
+    },
+    scoreReviewStatus: {
+      type: DataTypes.ENUM('pending', 'approved', 'rejected'),
+      allowNull: true,
+      defaultValue: null,
+      field: 'score_review_status'
     },
     // Temporarily removed department field until it's properly added to the database
     // department: {

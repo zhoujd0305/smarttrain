@@ -311,6 +311,33 @@ class SiteAnalysisReportService {
   }
 
   /**
+   * 计算单条学习会话的实际学习时长（秒）
+   * 倒计时模式下：课程要求时长(秒) - remainingTime
+   */
+  private calculateSessionDuration(session: any): number {
+    const requiredSeconds = (session.course?.duration || 0) * 60;
+    const remaining = session.remainingTime || 0;
+    return Math.max(0, requiredSeconds - remaining);
+  }
+
+  /**
+   * 查询学习会话并关联课程信息
+   */
+  private async getLearningSessions(
+    startDate: Date,
+    endDate: Date,
+    additionalWhere?: any
+  ): Promise<any[]> {
+    return CourseSession.findAll({
+      where: {
+        createdAt: { [Op.between]: [startDate, endDate] },
+        ...additionalWhere,
+      },
+      include: [{ model: Course, as: 'course', attributes: ['duration', 'title'] }],
+    });
+  }
+
+  /**
    * 准备分析数据
    */
   private async prepareAnalysisData(
@@ -408,17 +435,13 @@ class SiteAnalysisReportService {
       },
     });
 
-    // 平均会话时长（基于真实学习会话数据）
-    const sessionDurations = await CourseSession.findAll({
-      attributes: ['duration'],
-      where: {
-        duration: { [Op.gt]: 0 },
-        createdAt: { [Op.between]: [startDate, endDate] },
-      },
-      raw: true,
-    });
+    // 平均会话时长（基于倒计时模式：课程要求时长 - remainingTime）
+    const sessions = await this.getLearningSessions(startDate, endDate);
+    const sessionDurations = sessions
+      .map((s) => this.calculateSessionDuration(s))
+      .filter((d) => d > 0);
     const avgSessionDuration = sessionDurations.length > 0
-      ? sessionDurations.reduce((sum: number, s: any) => sum + (s.duration || 0), 0) / sessionDurations.length / 60
+      ? sessionDurations.reduce((sum, d) => sum + d, 0) / sessionDurations.length / 60
       : 0;
 
     return {
@@ -436,15 +459,11 @@ class SiteAnalysisReportService {
    * 准备学习统计数据
    */
   private async prepareLearningStats(startDate: Date, endDate: Date) {
-    // 学习会话数据
-    const sessions = await CourseSession.findAll({
-      where: {
-        createdAt: { [Op.between]: [startDate, endDate] },
-      },
-    });
+    // 学习会话数据（关联课程信息用于计算学习时长）
+    const sessions = await this.getLearningSessions(startDate, endDate);
 
     const totalSessions = sessions.length;
-    const totalLearningDuration = sessions.reduce((sum, s) => sum + (s.duration || 0), 0);
+    const totalLearningDuration = sessions.reduce((sum, s) => sum + this.calculateSessionDuration(s), 0);
     const avgSessionDuration = totalSessions > 0 ? totalLearningDuration / totalSessions : 0;
 
     // 活跃学习人数
@@ -464,45 +483,56 @@ class SiteAnalysisReportService {
       },
     });
 
-    // 热门课程TOP5
-    const courseStats = await CourseSession.findAll({
-      attributes: [
-        'courseId',
-        [Sequelize.fn('SUM', Sequelize.col('duration')), 'totalDuration'],
-        [Sequelize.fn('COUNT', Sequelize.fn('DISTINCT', Sequelize.col('user_id'))), 'learnerCount'],
-      ],
-      where: {
-        createdAt: { [Op.between]: [startDate, endDate] },
-      },
-      group: ['courseId'],
-      order: [[Sequelize.fn('SUM', Sequelize.col('duration')), 'DESC']],
-      limit: 5,
-      raw: true,
+    // 热门课程TOP5（基于倒计时模式学习时长口径）
+    const courseMap = new Map<string, { courseId: string; courseName: string; totalDuration: number; learnerCount: number }>();
+    sessions.forEach((s: any) => {
+      const cid = s.courseId;
+      if (!courseMap.has(cid)) {
+        courseMap.set(cid, {
+          courseId: cid,
+          courseName: s.course?.title || '未知课程',
+          totalDuration: 0,
+          learnerCount: 0,
+        });
+      }
+      const stat = courseMap.get(cid)!;
+      stat.totalDuration += this.calculateSessionDuration(s);
+      // learnerCount 去重需要在最后处理
     });
+    // 计算每个课程的学习人数（去重）
+    const courseLearnerMap = new Map<string, Set<string>>();
+    sessions.forEach((s: any) => {
+      if (!courseLearnerMap.has(s.courseId)) {
+        courseLearnerMap.set(s.courseId, new Set());
+      }
+      courseLearnerMap.get(s.courseId)!.add(s.userId);
+    });
+    courseLearnerMap.forEach((learners, cid) => {
+      const stat = courseMap.get(cid);
+      if (stat) stat.learnerCount = learners.size;
+    });
+    const topCourses = Array.from(courseMap.values())
+      .sort((a, b) => b.totalDuration - a.totalDuration)
+      .slice(0, 5);
 
-    const topCourses = await Promise.all(
-      courseStats.map(async (stat: any) => {
-        const course = await Course.findByPk(stat.courseId, { attributes: ['title'] });
-        return {
-          courseId: stat.courseId,
-          courseName: course?.title || '未知课程',
-          totalDuration: parseInt(stat.totalDuration) || 0,
-          learnerCount: parseInt(stat.learnerCount) || 0,
-        };
-      })
-    );
-
-    // 分部门学习统计
+    // 分部门学习统计（使用倒计时模式口径：课程要求时长 - remainingTime）
     const departmentLearning: Record<string, { totalDuration: number; learnerCount: number; avgDuration: number }> = {};
     const userSessions = await CourseSession.findAll({
       where: {
         createdAt: { [Op.between]: [startDate, endDate] },
       },
-      include: [{
-        model: User,
-        as: 'user',
-        attributes: ['department'],
-      }],
+      include: [
+        {
+          model: User,
+          as: 'user',
+          attributes: ['department'],
+        },
+        {
+          model: Course,
+          as: 'course',
+          attributes: ['duration'],
+        },
+      ],
     });
 
     const userIds = [...new Set(userSessions.map((s: any) => s.userId))];
@@ -518,7 +548,7 @@ class SiteAnalysisReportService {
       if (!departmentLearning[dept]) {
         departmentLearning[dept] = { totalDuration: 0, learnerCount: 0, avgDuration: 0 };
       }
-      departmentLearning[dept].totalDuration += session.duration || 0;
+      departmentLearning[dept].totalDuration += this.calculateSessionDuration(session);
     });
 
     // 计算各部门学习人数和平均时长
@@ -680,23 +710,21 @@ class SiteAnalysisReportService {
     // 课程完成率
     const courseCompletionRate = startedCount > 0 ? completedCount / startedCount : 0;
 
-    // 人均学习时长
-    const totalDuration = await CourseSession.sum('duration', {
-      where: { createdAt: { [Op.between]: [startDate, endDate] } },
-    }) || 0;
+    // 人均学习时长（倒计时模式口径：课程要求时长 - remainingTime）
+    const allSessions = await this.getLearningSessions(startDate, endDate);
+    const totalDuration = allSessions.reduce((sum, s) => sum + this.calculateSessionDuration(s), 0);
     const avgLearningDurationPerPerson = learnersWithRecords > 0
       ? totalDuration / learnersWithRecords
       : 0;
 
     // 学习达标率
     const complianceThreshold = this.getComplianceThreshold(reportType);
-    const userDurations = await CourseSession.findAll({
-      attributes: ['userId', [Sequelize.fn('SUM', Sequelize.col('duration')), 'totalDuration']],
-      where: { createdAt: { [Op.between]: [startDate, endDate] } },
-      group: ['user_id'],
-      raw: true,
+    const userDurationMap = new Map<string, number>();
+    allSessions.forEach((s: any) => {
+      const uid = s.userId;
+      userDurationMap.set(uid, (userDurationMap.get(uid) || 0) + this.calculateSessionDuration(s));
     });
-    const compliantCount = userDurations.filter((u: any) => (u.totalDuration || 0) >= complianceThreshold).length;
+    const compliantCount = Array.from(userDurationMap.values()).filter((d) => d >= complianceThreshold).length;
     const learningComplianceRate = learnersWithRecords > 0 ? compliantCount / learnersWithRecords : 0;
 
     // 考试应考/实考/缺考
@@ -786,13 +814,11 @@ class SiteAnalysisReportService {
           ? deptExamResults.filter((r) => r.isPassed).length / deptExamResults.length
           : 0;
 
-        // 部门人均学习时长
-        const deptDuration = await CourseSession.sum('duration', {
-          where: {
-            userId: { [Op.in]: deptUsers },
-            createdAt: { [Op.between]: [startDate, endDate] },
-          },
-        }) || 0;
+        // 部门人均学习时长（倒计时模式口径）
+        const deptSessions = await this.getLearningSessions(startDate, endDate, {
+          userId: { [Op.in]: deptUsers },
+        });
+        const deptDuration = deptSessions.reduce((sum, s) => sum + this.calculateSessionDuration(s), 0);
         const avgDuration = deptUsers.length > 0 ? deptDuration / deptUsers.length : 0;
 
         // 综合得分：完成率40% + 通过率30% + 人均时长标准化30%
@@ -826,21 +852,21 @@ class SiteAnalysisReportService {
     // 阈值：低于人均时长的20%或学习时长为0
     const riskThreshold = avgLearningDurationPerPerson * 0.2;
 
-    // 获取所有用户的学习时长
-    const userDurations = await CourseSession.findAll({
-      attributes: ['userId', [Sequelize.fn('SUM', Sequelize.col('duration')), 'totalDuration']],
-      where: { createdAt: { [Op.between]: [startDate, endDate] } },
-      group: ['user_id'],
-      raw: true,
+    // 获取所有用户的学习时长（倒计时模式口径）
+    const allSessions = await this.getLearningSessions(startDate, endDate);
+    const userDurationMap = new Map<string, number>();
+    allSessions.forEach((s: any) => {
+      const uid = s.userId;
+      userDurationMap.set(uid, (userDurationMap.get(uid) || 0) + this.calculateSessionDuration(s));
     });
 
-    const userIdsWithDuration = new Set(userDurations.map((u: any) => u.userId));
+    const userIdsWithDuration = new Set(userDurationMap.keys());
     const riskUserIds: string[] = [];
 
     // 有学习记录但时长过低
-    userDurations.forEach((u: any) => {
-      if ((u.totalDuration || 0) < riskThreshold) {
-        riskUserIds.push(u.userId);
+    userDurationMap.forEach((duration, uid) => {
+      if (duration < riskThreshold) {
+        riskUserIds.push(uid);
       }
     });
 
@@ -856,10 +882,8 @@ class SiteAnalysisReportService {
       raw: true,
     });
 
-    const durationMap = new Map(userDurations.map((u: any) => [u.userId, u.totalDuration || 0]));
-
     return riskUsers.map((u: any) => {
-      const duration = durationMap.get(u.id) || 0;
+      const duration = userDurationMap.get(u.id) || 0;
       let reason: string;
       if (duration === 0) {
         reason = '周期内无任何学习记录';

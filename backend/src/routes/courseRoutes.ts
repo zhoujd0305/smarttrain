@@ -63,4 +63,8 @@ router.put('/:courseId/pin', authenticateJWT, authorizeRole(['ADMIN', 'ENTERPRIS
 router.get('/:id/export-participants', authenticateJWT, checkUserFrozen, CourseController.exportCourseParticipants);
 router.get('/export/training-records', authenticateJWT, authorizeRole(['ADMIN', 'ENTERPRISE_ADMIN']), CourseController.exportTrainingRecords);
 
+// KS 数据检查与修复（管理员专用）
+router.post('/check-ks-sync', authenticateJWT, authorizeRole(['ADMIN', 'ENTERPRISE_ADMIN']), CourseController.checkKSSync);
+router.post('/fix-ks-sync', authenticateJWT, authorizeRole(['ADMIN', 'ENTERPRISE_ADMIN']), CourseController.fixKSSync);
+
 export default router;

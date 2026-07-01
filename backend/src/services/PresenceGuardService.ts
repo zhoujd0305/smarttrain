@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { Op } from '../models';
 import CourseSession from '../models/CourseSession';
+import Course from '../models/Course';
 import PresenceCheckTask from '../models/PresenceCheckTask';
 import PresenceCheckStageResult from '../models/PresenceCheckStageResult';
 import PresenceEvidence from '../models/PresenceEvidence';
@@ -408,7 +409,9 @@ class PresenceGuardService {
 
   // 会话结束结算
   async finalizeSession(sessionId: string) {
-    const session = await CourseSession.findByPk(sessionId);
+    const session = await CourseSession.findByPk(sessionId, {
+      include: [{ model: Course, as: 'course', attributes: ['duration'] }],
+    });
     if (!session) throw new Error('Session not found');
 
     // 关闭所有未关闭的 segment
@@ -425,14 +428,20 @@ class PresenceGuardService {
     const watchDuration = segments
       .reduce((sum: number, s: any) => sum + (s.durationSec || 0), 0);
 
+    // 计算学习时长（倒计时模式：课程要求时长 - remainingTime）
+    const requiredSeconds = ((session as any).course?.duration || 0) * 60;
+    const remaining = session.remainingTime || 0;
+    const duration = Math.max(0, requiredSeconds - remaining);
+
     await session.update({
+      duration,
       effectiveDuration,
       pauseDuration,
       watchDuration,
       guardStatus: 'completed',
     });
 
-    return { effectiveDuration, pauseDuration, watchDuration };
+    return { effectiveDuration, pauseDuration, watchDuration, duration };
   }
 
   // 获取学习报表

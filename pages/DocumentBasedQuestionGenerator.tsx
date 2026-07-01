@@ -7,7 +7,7 @@ import { examApi } from '../services/apiService';
 import { knowledgeStackService } from '../src/services/knowledgeStackService';
 
 interface QuestionType {
-  type: 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_in_the_blank';
+  type: 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_in_the_blank_single' | 'fill_in_the_blank_multi';
   label: string;
   selected: boolean;
   count: number;
@@ -24,7 +24,7 @@ interface TaskProgress {
 interface Question {
   id: string;
   text: string;
-  type: 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_in_the_blank';
+  type: 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_in_the_blank_single' | 'fill_in_the_blank_multi';
   options?: string[];
   correctAnswer: string;
   analysis: string;
@@ -43,7 +43,8 @@ const DocumentBasedQuestionGenerator: React.FC = () => {
     { type: 'single_choice', label: '单选题', selected: true, count: 5 },
     { type: 'multiple_choice', label: '多选题', selected: false, count: 0 },
     { type: 'true_false', label: '判断题', selected: false, count: 0 },
-    { type: 'fill_in_the_blank', label: '填空题', selected: false, count: 0 }
+    { type: 'fill_in_the_blank_single', label: '填空题（单空）', selected: false, count: 0 },
+    { type: 'fill_in_the_blank_multi', label: '填空题（多空）', selected: false, count: 0 }
   ]);
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [taskId, setTaskId] = useState<string>('');
@@ -218,16 +219,21 @@ const DocumentBasedQuestionGenerator: React.FC = () => {
   // 生成模拟题目
   const generateMockQuestions = (progress: TaskProgress) => {
     const mockQuestions: Question[] = [];
-    const questionTypes = ['single_choice', 'multiple_choice', 'true_false', 'fill_in_the_blank'];
+    const questionTypes = ['single_choice', 'multiple_choice', 'true_false', 'fill_in_the_blank_single', 'fill_in_the_blank_multi'];
 
     for (let i = 0; i < progress.questionCount; i++) {
       const questionType = questionTypes[Math.floor(Math.random() * questionTypes.length)] as any;
-      
+
+      const typeLabel = questionType === 'single_choice' ? '单选题' :
+                       questionType === 'multiple_choice' ? '多选题' :
+                       questionType === 'true_false' ? '判断题' :
+                       questionType === 'fill_in_the_blank_single' ? '填空题（单空）' : '填空题（多空）';
+
       const question: Question = {
         id: `q-${Date.now()}-${i}`,
-        text: `这是来自 ${progress.documentName} 的第 ${i + 1} 道 ${questionType === 'single_choice' ? '单选题' : questionType === 'multiple_choice' ? '多选题' : questionType === 'true_false' ? '判断题' : '填空题'}`,
+        text: `这是来自 ${progress.documentName} 的第 ${i + 1} 道 ${typeLabel}`,
         type: questionType,
-        correctAnswer: questionType === 'true_false' ? '正确' : '选项 A',
+        correctAnswer: questionType === 'true_false' ? '正确' : questionType === 'fill_in_the_blank_multi' ? '["答案1","答案2"]' : '选项 A',
         analysis: `这是 ${progress.documentName} 相关知识点的解析`,
         documentId: progress.documentId,
         documentName: progress.documentName

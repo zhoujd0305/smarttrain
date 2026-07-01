@@ -4,7 +4,7 @@ import { questionBankApi } from '../../services/apiService';
 
 interface ParsedQuestion {
   text: string;
-  type: 'single_choice' | 'true_false' | 'fill_in_the_blank';
+  type: 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_in_the_blank_single' | 'fill_in_the_blank_multi';
   options: string[];
   correctAnswer: string;
   score: number;
@@ -26,13 +26,15 @@ interface QuestionImportDialogProps {
   onImportSuccess: () => void;
 }
 
-const VALID_TYPES = ['single_choice', 'true_false', 'fill_in_the_blank'];
+const VALID_TYPES = ['single_choice', 'multiple_choice', 'true_false', 'fill_in_the_blank_single', 'fill_in_the_blank_multi'];
 const VALID_DIFFICULTIES = ['easy', 'medium', 'hard'];
 
 const TYPE_LABELS: Record<string, string> = {
   single_choice: '单选题',
+  multiple_choice: '多选题',
   true_false: '判断题',
-  fill_in_the_blank: '填空题',
+  fill_in_the_blank_single: '填空题（单个空）',
+  fill_in_the_blank_multi: '多空填空题',
 };
 
 const DIFFICULTY_LABELS: Record<string, string> = {
@@ -108,7 +110,7 @@ const QuestionImportDialog: React.FC<QuestionImportDialogProps> = ({
       ],
       [
         '中国的首都是____。',
-        'fill_in_the_blank',
+        'fill_in_the_blank_single',
         '',
         '',
         '',
@@ -116,6 +118,17 @@ const QuestionImportDialog: React.FC<QuestionImportDialogProps> = ({
         '北京',
         'easy',
         '',
+      ],
+      [
+        '员工应____，不得____。',
+        'fill_in_the_blank_multi',
+        '',
+        '',
+        '',
+        '',
+        '["全程陪同","大声喧哗"]',
+        'medium',
+        '多空填空题答案使用JSON数组格式',
       ],
     ];
     const wsData = XLSX.utils.aoa_to_sheet([dataHeaders, ...exampleData]);
@@ -125,9 +138,9 @@ const QuestionImportDialog: React.FC<QuestionImportDialogProps> = ({
     const helpData = [
       ['字段', '说明', '必填', '示例'],
       ['题目内容', '题干文本', '是', '人工智能的英文缩写是什么？'],
-      ['题型', 'single_choice（单选）/ true_false（判断）/ fill_in_the_blank（填空）', '是', 'single_choice'],
-      ['选项A~D', '单选题必须填写四个选项；判断题和填空题留空', '条件', '选项内容'],
-      ['正确答案', '单选：填写选项文本（需与选项之一匹配）；判断：填写"正确"或"错误"；填空：填写答案', '是', 'AI'],
+      ['题型', 'single_choice（单选）/ multiple_choice（多选）/ true_false（判断）/ fill_in_the_blank_single（单空填空）/ fill_in_the_blank_multi（多空填空）', '是', 'single_choice'],
+      ['选项A~D', '单选题和多选题必须填写四个选项；判断题和填空题留空', '条件', '选项内容'],
+      ['正确答案', '单选：填写选项文本；多选：填写选项文本，多个用英文逗号分隔（如A,B）或JSON数组（如["A","B"]）；判断：填写"正确"或"错误"；单空填空：填写答案；多空填空：填写JSON数组（如["答案1","答案2"]）', '是', 'AI'],
       ['难度', 'easy（简单）/ medium（中等）/ hard（困难），默认medium', '否', 'easy'],
       ['解析', '题目解析说明', '否', '解析内容'],
       [''],
@@ -135,8 +148,10 @@ const QuestionImportDialog: React.FC<QuestionImportDialogProps> = ({
       ['1. 请使用 .xlsx 格式文件'],
       ['2. 第一行为表头，请勿删除或修改'],
       ['3. 判断题的正确答案只能填写"正确"或"错误"'],
-      ['4. 单选题的正确答案必须与选项A~D中的某一个完全匹配（去除首尾空格后比较）'],
-      ['5. 导入时所有题目分值固定为10'],
+      ['4. 单选题和多选题的正确答案必须与选项A~D中的某一个完全匹配（去除首尾空格后比较）'],
+      ['5. 多选题至少要有2个正确答案'],
+      ['6. 多空填空题答案必须使用JSON数组格式，如["答案1","答案2"]'],
+      ['7. 导入时所有题目分值固定为10'],
     ];
     const wsHelp = XLSX.utils.aoa_to_sheet(helpData);
     XLSX.utils.book_append_sheet(wb, wsHelp, '填写说明');
@@ -169,19 +184,48 @@ const QuestionImportDialog: React.FC<QuestionImportDialogProps> = ({
     if (!type) {
       errors.push('题型不能为空');
     } else if (!VALID_TYPES.includes(type)) {
-      errors.push('题型填写错误，可选：single_choice、true_false、fill_in_the_blank');
+      errors.push('题型填写错误，可选：single_choice、multiple_choice、true_false、fill_in_the_blank_single、fill_in_the_blank_multi');
     }
 
     let options: string[] = [];
 
-    if (type === 'single_choice') {
+    if (type === 'single_choice' || type === 'multiple_choice') {
       if (!optA || !optB || !optC || !optD) {
-        errors.push('单选题的四个选项都必须填写');
+        errors.push('单选题和多选题的四个选项都必须填写');
       }
       options = [optA, optB, optC, optD].filter(Boolean);
+    }
+
+    if (type === 'single_choice') {
       if (correctAnswer && options.length > 0) {
         if (!options.includes(correctAnswer)) {
           errors.push('正确答案必须与选项之一匹配');
+        }
+      }
+    } else if (type === 'multiple_choice') {
+      if (correctAnswer) {
+        let answers: string[];
+        if (correctAnswer.includes(',')) {
+          answers = correctAnswer.split(',').map(s => s.trim());
+        } else if (correctAnswer.startsWith('[')) {
+          try {
+            answers = JSON.parse(correctAnswer);
+            if (!Array.isArray(answers)) throw new Error();
+          } catch {
+            errors.push('多选题正确答案格式错误，示例：A,B 或 ["A","B"]');
+            answers = [];
+          }
+        } else {
+          answers = [correctAnswer];
+        }
+        if (answers.length < 2) {
+          errors.push('多选题至少需要2个正确答案');
+        }
+        if (options.length > 0) {
+          const invalid = answers.filter(a => !options.includes(a));
+          if (invalid.length > 0) {
+            errors.push(`正确答案 ${invalid.join(', ')} 不在选项中`);
+          }
         }
       }
     } else if (type === 'true_false') {
@@ -189,10 +233,24 @@ const QuestionImportDialog: React.FC<QuestionImportDialogProps> = ({
       if (correctAnswer && correctAnswer !== '正确' && correctAnswer !== '错误') {
         errors.push('判断题正确答案只能填写"正确"或"错误"');
       }
-    } else if (type === 'fill_in_the_blank') {
+    } else if (type === 'fill_in_the_blank_single') {
       options = [];
       if (!correctAnswer) {
         errors.push('填空题答案不能为空');
+      }
+    } else if (type === 'fill_in_the_blank_multi') {
+      options = [];
+      if (!correctAnswer) {
+        errors.push('多空填空题答案不能为空');
+      } else {
+        try {
+          const parsed = JSON.parse(correctAnswer);
+          if (!Array.isArray(parsed) || parsed.length < 2) {
+            errors.push('多空填空题正确答案必须为包含至少2个元素的JSON数组，示例：["答案1","答案2"]');
+          }
+        } catch {
+          errors.push('多空填空题正确答案必须为JSON数组格式，示例：["答案1","答案2"]');
+        }
       }
     }
 
@@ -216,7 +274,7 @@ const QuestionImportDialog: React.FC<QuestionImportDialogProps> = ({
     return {
       question: {
         text,
-        type: type as 'single_choice' | 'true_false' | 'fill_in_the_blank',
+        type: type as ParsedQuestion['type'],
         options,
         correctAnswer,
         score: 10,
@@ -430,7 +488,7 @@ const QuestionImportDialog: React.FC<QuestionImportDialogProps> = ({
                     </tr>
                     <tr style={{ background: 'rgba(196, 30, 58, 0.01)' }}>
                       <td className="px-3 py-2 font-medium whitespace-nowrap" style={{ color: '#2d1810' }}>题型</td>
-                      <td className="px-3 py-2 text-xs whitespace-nowrap" style={{ color: '#5c4033' }}>single_choice / true_false / fill_in_the_blank</td>
+                      <td className="px-3 py-2 text-xs whitespace-nowrap" style={{ color: '#5c4033' }}>single_choice / multiple_choice / true_false / fill_in_the_blank_single / fill_in_the_blank_multi</td>
                       <td className="px-3 py-2 whitespace-nowrap">
                         <span className="px-2 py-0.5 rounded-full text-xs whitespace-nowrap" style={{ background: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a' }}>必填</span>
                       </td>

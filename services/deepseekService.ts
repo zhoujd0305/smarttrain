@@ -57,33 +57,35 @@ export const generateVideoScript = async (rawText: string, tone: string = "Profe
  * Generates exam questions based on a topic or text via backend API.
  */
 export const generateExamQuestions = async (
-  topic: string, 
-  counts: { choice: number; trueFalse: number; fillInBlank: number },
+  topic: string,
+  counts: { choice: number; multipleChoice: number; trueFalse: number; fillInBlankSingle: number; fillInBlankMulti: number },
   signal?: AbortSignal
 ) => {
   try {
     // Create a timeout controller if signal is not provided
     const timeoutController = new AbortController();
     const finalSignal = signal || timeoutController.signal;
-    
+
     // Set a longer timeout for exam generation
     const timeoutId = setTimeout(() => {
       timeoutController.abort();
     }, 60000);
-    
+
     try {
       // Call backend API using apiService with longer timeout
       const response = await examApi.generateExam({
         courseContent: topic,
         questionType: 'mixed', // Pass mixed type, backend will handle distribution based on counts
-        questionCount: counts.choice + counts.trueFalse + counts.fillInBlank,
+        questionCount: counts.choice + counts.multipleChoice + counts.trueFalse + counts.fillInBlankSingle + counts.fillInBlankMulti,
         countChoice: counts.choice,
+        countMultipleChoice: counts.multipleChoice,
         countTrueFalse: counts.trueFalse,
-        countFillInBlank: counts.fillInBlank
+        countFillInBlank: counts.fillInBlankSingle,
+        countFillInBlankMulti: counts.fillInBlankMulti
       }, {
         timeout: 60000 // Set longer timeout for exam generation
       });
-      
+
       clearTimeout(timeoutId);
       return response.questions || [];
     } catch (error) {

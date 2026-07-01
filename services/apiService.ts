@@ -667,6 +667,20 @@ export const courseApi = {
       method: 'PUT',
       body: JSON.stringify({ isPinned })
     });
+  },
+
+  // KS 数据检查与修复（管理员专用）
+  checkKSSync: () => {
+    return request('/courses/check-ks-sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }
+    }, MAX_RETRIES, 120000); // 120s 超时
+  },
+  fixKSSync: () => {
+    return request('/courses/fix-ks-sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }
+    }, MAX_RETRIES, 300000); // 300s 超时
   }
 };
 
@@ -706,7 +720,25 @@ export const examApi = {
   checkExempt: (examId: string) => request(`/exams/${examId}/check-exempt`),
   // 学习报告相关 API
   getLearningReport: (resultId: string, forceRefresh?: boolean) => request(`/exams/learning-reports/${resultId}`, forceRefresh ? { cache: 'no-cache' } : {}),
-  getUserLearningReports: (page = 1, limit = 10) => request(`/exams/learning-reports?page=${page}&limit=${limit}`)
+  getUserLearningReports: (page = 1, limit = 10) => request(`/exams/learning-reports?page=${page}&limit=${limit}`),
+  // 成绩审核相关 API
+  getPendingReviews: (examId: string) => request(`/exams/${examId}/pending-reviews`),
+  reviewScores: (examId: string, reviews: Array<{ resultId: string; status: 'approved' | 'rejected'; manualScore?: number; comment?: string }>) =>
+    request(`/exams/${examId}/review-scores`, { method: 'POST', body: JSON.stringify({ reviews }) }),
+  reviewAllScores: (examId: string, status: 'approved' | 'rejected', comment?: string) =>
+    request(`/exams/${examId}/review-all`, { method: 'POST', body: JSON.stringify({ status, comment }) }),
+  getReviewedScores: (examId: string) => request(`/exams/${examId}/reviewed-scores`),
+  // PDF 上传
+  uploadPdf: (file: File) => {
+    const formData = new FormData();
+    formData.append('pdf', file);
+    return request('/exams/upload-pdf', {
+      method: 'POST',
+      body: formData,
+      // @ts-ignore
+      headers: {} // let browser set multipart headers
+    });
+  }
 };
 
 // 考情分析报告相关API
@@ -936,9 +968,9 @@ export const questionBankApi = {
   addQuestionToBank: (bankId: string, questions: any[]) => request(`/question-banks/${bankId}/questions`, { method: 'POST', body: JSON.stringify({ questions }) }),
   removeQuestionFromBank: (bankId: string, questionId: string) => request(`/question-banks/${bankId}/questions/${questionId}`, { method: 'DELETE' }),
   updateQuestionInBank: (bankId: string, questionId: string, questionData: any) => request(`/question-banks/${bankId}/questions/${questionId}`, { method: 'PUT', body: JSON.stringify(questionData) }),
-  generateQuestionsForBank: (bankId: string, params: { countChoice?: number; countTrueFalse?: number; countFillInBlank?: number }) => request(`/question-banks/${bankId}/generate-questions`, { method: 'POST', body: JSON.stringify(params) }),
+  generateQuestionsForBank: (bankId: string, params: { countChoice?: number; countMultipleChoice?: number; countTrueFalse?: number; countFillInBlank?: number; countFillInBlankMulti?: number }) => request(`/question-banks/${bankId}/generate-questions`, { method: 'POST', body: JSON.stringify(params) }),
   saveGeneratedQuestionsToBank: (bankId: string, questions: any[]) => request(`/question-banks/${bankId}/save-generated-questions`, { method: 'POST', body: JSON.stringify({ questions }) }),
-  extractQuestionsFromBank: (bankId: string, params: { countSingle?: number; countJudgment?: number; countFill?: number }) => request(`/question-banks/${bankId}/extract-questions`, { method: 'POST', body: JSON.stringify(params) })
+  extractQuestionsFromBank: (bankId: string, params: { countSingle?: number; countMultiple?: number; countJudgment?: number; countFill?: number; countFillMulti?: number }) => request(`/question-banks/${bankId}/extract-questions`, { method: 'POST', body: JSON.stringify(params) })
 };
 
 // 任务相关API

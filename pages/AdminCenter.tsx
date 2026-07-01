@@ -13,9 +13,11 @@ import AddUserModal from '../src/components/AddUserModal';
 import PasswordManagement from '../src/components/PasswordManagement';
 import TaskMonitor from '../src/components/TaskMonitor';
 import CourseSortManager from '../src/components/CourseSortManager';
+import { toBackendType, toFrontendType, getTypeLabel, countBlanks, parseCorrectAnswer, serializeCorrectAnswer, TYPE_COLORS } from '../src/utils/questionTypeMapping';
 import ExamAnalysisReportManager from '../src/components/ExamAnalysisReportManager';
 import SiteDataPage from '../src/components/SiteDataPage';
 import QuestionImportDialog from '../src/components/QuestionImportDialog';
+import KsCheckButton from '../src/components/KsCheckButton';
 
 // API基础URL配置 - 用于图片显示
 // 使用相对路径让请求通过Vite代理，避免HTTPS证书问题
@@ -105,6 +107,18 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
   
   // State for bulk delete functionality
   const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>([]);
+
+  // Score Review State
+  const [showScoreReviewModal, setShowScoreReviewModal] = useState(false);
+  const [selectedExamForReview, setSelectedExamForReview] = useState<Exam | null>(null);
+  const [pendingReviews, setPendingReviews] = useState<any[]>([]);
+  const [reviewedScores, setReviewedScores] = useState<any[]>([]);
+  const [isLoadingReviews, setIsLoadingReviews] = useState(false);
+  const [reviewTab, setReviewTab] = useState<'pending' | 'reviewed'>('pending');
+  const [selectedReviewIds, setSelectedReviewIds] = useState<string[]>([]);
+  const [isReviewing, setIsReviewing] = useState(false);
+  const [reviewScoresMap, setReviewScoresMap] = useState<Record<string, number>>({});
+  const [reviewCommentsMap, setReviewCommentsMap] = useState<Record<string, string>>({});
   
   // State for delete confirmation modal
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -190,7 +204,7 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
     correctAnswer: '',
     analysis: ''
   });
-  const [selectedQuestionType, setSelectedQuestionType] = useState<'single' | 'judgment' | 'fill'>('single');
+  const [selectedQuestionType, setSelectedQuestionType] = useState<'single' | 'multiple' | 'judgment' | 'fill' | 'fill_multi'>('single');
   const [isLoadingBankQuestions, setIsLoadingBankQuestions] = useState(false);
   // State for managing analysis expansion in generated questions
   const [analysisExpandedState, setAnalysisExpandedState] = useState<Record<string, boolean>>({});
@@ -255,8 +269,10 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
   // AI Question Generation State
   const [isGeneratingQuestions, setIsGeneratingQuestions] = useState(false);
   const [countChoice, setCountChoice] = useState(5);
+  const [countMultipleChoice, setCountMultipleChoice] = useState(0);
   const [countTrueFalse, setCountTrueFalse] = useState(3);
   const [countFillInBlank, setCountFillInBlank] = useState(2);
+  const [countFillInBlankMulti, setCountFillInBlankMulti] = useState(0);
   const [examQuestions, setExamQuestions] = useState<Question[]>([]);
   // Manual Question Addition State
   const [isCancelling, setIsCancelling] = useState(false);
@@ -267,8 +283,10 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
   const [isCancellingExtraction, setIsCancellingExtraction] = useState(false);
   const [extractionProgress, setExtractionProgress] = useState(0);
   const [countExtractChoice, setCountExtractChoice] = useState(5);
+  const [countExtractMultipleChoice, setCountExtractMultipleChoice] = useState(0);
   const [countExtractTrueFalse, setCountExtractTrueFalse] = useState(3);
   const [countExtractFillInBlank, setCountExtractFillInBlank] = useState(2);
+  const [countExtractFillInBlankMulti, setCountExtractFillInBlankMulti] = useState(0);
   
   // 文档基于出题状态
   const [bankSelectedDocuments, setBankSelectedDocuments] = useState<any[]>([]);
@@ -277,7 +295,7 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
     questionTypes: [
       { type: 'single_choice', count: 5, percentage: 50 },
       { type: 'true_false', count: 3, percentage: 30 },
-      { type: 'fill_in_the_blank', count: 2, percentage: 20 }
+      { type: 'fill_in_the_blank_single', count: 2, percentage: 20 }
     ]
   });
   const [bankGenerationTaskId, setBankGenerationTaskId] = useState<string | null>(null);
@@ -288,12 +306,16 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
   // Question Bank Stats State
   const [currentBankStats, setCurrentBankStats] = useState<{
     single: number;
+    multiple: number;
     judgment: number;
     fill: number;
+    fill_multi: number;
   }>({
     single: 0,
+    multiple: 0,
     judgment: 0,
-    fill: 0
+    fill: 0,
+    fill_multi: 0
   });
 
   // Integral Management State
@@ -420,8 +442,10 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
             if (bankDetails.questionStats) {
               setCurrentBankStats({
                 single: bankDetails.questionStats.single || 0,
+                multiple: bankDetails.questionStats.multiple || 0,
                 judgment: bankDetails.questionStats.judgment || 0,
-                fill: bankDetails.questionStats.fill || 0
+                fill: bankDetails.questionStats.fill || 0,
+                fill_multi: bankDetails.questionStats.fill_multi || 0
               });
             }
           }
@@ -606,65 +630,101 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
     
     // 根据题型动态添加步骤
     let currentProgress = 45;
-    const totalTypes = (countChoice > 0 ? 1 : 0) + (countTrueFalse > 0 ? 1 : 0) + (countFillInBlank > 0 ? 1 : 0);
+    const totalTypes = (countChoice > 0 ? 1 : 0) + (countMultipleChoice > 0 ? 1 : 0) + (countTrueFalse > 0 ? 1 : 0) + (countFillInBlank > 0 ? 1 : 0) + (countFillInBlankMulti > 0 ? 1 : 0);
     const progressPerType = 35 / (totalTypes * 2 + 1);
-    
+
     if (countChoice > 0) {
       const timeChoice = calculateGenerationTime(countChoice);
       currentProgress += progressPerType;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在准备单选题模板...`, 
-        minDuration: 500, 
-        maxDuration: 1000 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备单选题模板...`,
+        minDuration: 500,
+        maxDuration: 1000
       });
       currentProgress += progressPerType * 1.5;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在生成 ${countChoice} 道单选题（调用AI模型）...`, 
-        minDuration: timeChoice.minTime, 
-        maxDuration: timeChoice.maxTime 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countChoice} 道单选题（调用AI模型）...`,
+        minDuration: timeChoice.minTime,
+        maxDuration: timeChoice.maxTime
       });
     }
-    
+
+    if (countMultipleChoice > 0) {
+      const timeMultiple = calculateGenerationTime(countMultipleChoice);
+      currentProgress += progressPerType;
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备多选题模板...`,
+        minDuration: 500,
+        maxDuration: 1000
+      });
+      currentProgress += progressPerType * 1.5;
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countMultipleChoice} 道多选题（调用AI模型）...`,
+        minDuration: timeMultiple.minTime,
+        maxDuration: timeMultiple.maxTime
+      });
+    }
+
     if (countTrueFalse > 0) {
       const timeTrueFalse = calculateGenerationTime(countTrueFalse);
       currentProgress += progressPerType;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在准备判断题模板...`, 
-        minDuration: 400, 
-        maxDuration: 800 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备判断题模板...`,
+        minDuration: 400,
+        maxDuration: 800
       });
       currentProgress += progressPerType * 1.5;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在生成 ${countTrueFalse} 道判断题（调用AI模型）...`, 
-        minDuration: timeTrueFalse.minTime, 
-        maxDuration: timeTrueFalse.maxTime 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countTrueFalse} 道判断题（调用AI模型）...`,
+        minDuration: timeTrueFalse.minTime,
+        maxDuration: timeTrueFalse.maxTime
       });
     }
-    
+
     if (countFillInBlank > 0) {
       const timeFillBlank = calculateGenerationTime(countFillInBlank);
       currentProgress += progressPerType;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在准备填空题模板...`, 
-        minDuration: 400, 
-        maxDuration: 800 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备单空填空题模板...`,
+        minDuration: 400,
+        maxDuration: 800
       });
       currentProgress += progressPerType * 1.5;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在生成 ${countFillInBlank} 道填空题（调用AI模型）...`, 
-        minDuration: timeFillBlank.minTime, 
-        maxDuration: timeFillBlank.maxTime 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countFillInBlank} 道单空填空题（调用AI模型）...`,
+        minDuration: timeFillBlank.minTime,
+        maxDuration: timeFillBlank.maxTime
       });
     }
-    
+
+    if (countFillInBlankMulti > 0) {
+      const timeFillMulti = calculateGenerationTime(countFillInBlankMulti);
+      currentProgress += progressPerType;
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备多空填空题模板...`,
+        minDuration: 400,
+        maxDuration: 800
+      });
+      currentProgress += progressPerType * 1.5;
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countFillInBlankMulti} 道多空填空题（调用AI模型）...`,
+        minDuration: timeFillMulti.minTime,
+        maxDuration: timeFillMulti.maxTime
+      });
+    }
+
     // 最后阶段 - 根据总题目数量调整解析时间
-    const totalQuestions = countChoice + countTrueFalse + countFillInBlank;
+    const totalQuestions = countChoice + countMultipleChoice + countTrueFalse + countFillInBlank + countFillInBlankMulti;
     const parseTime = Math.max(600, totalQuestions * 100);
     const formatTime = Math.max(500, totalQuestions * 80);
     
@@ -834,8 +894,10 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
       // Call API to extract questions from bank
       const extractedQuestions = await questionBankApi.extractQuestionsFromBank(examDetails.questionBankId, {
         countSingle: countExtractChoice,
+        countMultiple: countExtractMultipleChoice,
         countJudgment: countExtractTrueFalse,
-        countFill: countExtractFillInBlank
+        countFill: countExtractFillInBlank,
+        countFillMulti: countExtractFillInBlankMulti
       });
       
       // Clear progress interval
@@ -862,11 +924,17 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
       if (extractedCounts.single < countExtractChoice) {
         feedbackMessage += `单选题：题库中有${availableCounts.single}题，成功抽取${extractedCounts.single}题\n`;
       }
+      if (extractedCounts.multiple < countExtractMultipleChoice) {
+        feedbackMessage += `多选题：题库中有${availableCounts.multiple}题，成功抽取${extractedCounts.multiple}题\n`;
+      }
       if (extractedCounts.judgment < countExtractTrueFalse) {
         feedbackMessage += `判断题：题库中有${availableCounts.judgment}题，成功抽取${extractedCounts.judgment}题\n`;
       }
       if (extractedCounts.fill < countExtractFillInBlank) {
-        feedbackMessage += `填空题：题库中有${availableCounts.fill}题，成功抽取${extractedCounts.fill}题\n`;
+        feedbackMessage += `单空填空题：题库中有${availableCounts.fill}题，成功抽取${extractedCounts.fill}题\n`;
+      }
+      if (extractedCounts.fill_multi < countExtractFillInBlankMulti) {
+        feedbackMessage += `多空填空题：题库中有${availableCounts.fill_multi}题，成功抽取${extractedCounts.fill_multi}题\n`;
       }
       if (feedbackMessage) {
         alert(feedbackMessage.trim());
@@ -2237,65 +2305,101 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
     
     // 根据题型动态添加步骤
     let currentProgress = 45;
-    const totalTypes = (countChoice > 0 ? 1 : 0) + (countTrueFalse > 0 ? 1 : 0) + (countFillInBlank > 0 ? 1 : 0);
+    const totalTypes = (countChoice > 0 ? 1 : 0) + (countMultipleChoice > 0 ? 1 : 0) + (countTrueFalse > 0 ? 1 : 0) + (countFillInBlank > 0 ? 1 : 0) + (countFillInBlankMulti > 0 ? 1 : 0);
     const progressPerType = 35 / (totalTypes * 2 + 1);
-    
+
     if (countChoice > 0) {
       const timeChoice = calculateGenerationTime(countChoice);
       currentProgress += progressPerType;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在准备单选题模板...`, 
-        minDuration: 500, 
-        maxDuration: 1000 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备单选题模板...`,
+        minDuration: 500,
+        maxDuration: 1000
       });
       currentProgress += progressPerType * 1.5;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在生成 ${countChoice} 道单选题（调用AI模型）...`, 
-        minDuration: timeChoice.minTime, 
-        maxDuration: timeChoice.maxTime 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countChoice} 道单选题（调用AI模型）...`,
+        minDuration: timeChoice.minTime,
+        maxDuration: timeChoice.maxTime
       });
     }
-    
+
+    if (countMultipleChoice > 0) {
+      const timeMultiple = calculateGenerationTime(countMultipleChoice);
+      currentProgress += progressPerType;
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备多选题模板...`,
+        minDuration: 500,
+        maxDuration: 1000
+      });
+      currentProgress += progressPerType * 1.5;
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countMultipleChoice} 道多选题（调用AI模型）...`,
+        minDuration: timeMultiple.minTime,
+        maxDuration: timeMultiple.maxTime
+      });
+    }
+
     if (countTrueFalse > 0) {
       const timeTrueFalse = calculateGenerationTime(countTrueFalse);
       currentProgress += progressPerType;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在准备判断题模板...`, 
-        minDuration: 400, 
-        maxDuration: 800 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备判断题模板...`,
+        minDuration: 400,
+        maxDuration: 800
       });
       currentProgress += progressPerType * 1.5;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在生成 ${countTrueFalse} 道判断题（调用AI模型）...`, 
-        minDuration: timeTrueFalse.minTime, 
-        maxDuration: timeTrueFalse.maxTime 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countTrueFalse} 道判断题（调用AI模型）...`,
+        minDuration: timeTrueFalse.minTime,
+        maxDuration: timeTrueFalse.maxTime
       });
     }
-    
+
     if (countFillInBlank > 0) {
       const timeFillBlank = calculateGenerationTime(countFillInBlank);
       currentProgress += progressPerType;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在准备填空题模板...`, 
-        minDuration: 400, 
-        maxDuration: 800 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备单空填空题模板...`,
+        minDuration: 400,
+        maxDuration: 800
       });
       currentProgress += progressPerType * 1.5;
-      generationSteps.push({ 
-        progress: Math.floor(currentProgress), 
-        message: `正在生成 ${countFillInBlank} 道填空题（调用AI模型）...`, 
-        minDuration: timeFillBlank.minTime, 
-        maxDuration: timeFillBlank.maxTime 
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countFillInBlank} 道单空填空题（调用AI模型）...`,
+        minDuration: timeFillBlank.minTime,
+        maxDuration: timeFillBlank.maxTime
       });
     }
-    
+
+    if (countFillInBlankMulti > 0) {
+      const timeFillMulti = calculateGenerationTime(countFillInBlankMulti);
+      currentProgress += progressPerType;
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在准备多空填空题模板...`,
+        minDuration: 400,
+        maxDuration: 800
+      });
+      currentProgress += progressPerType * 1.5;
+      generationSteps.push({
+        progress: Math.floor(currentProgress),
+        message: `正在生成 ${countFillInBlankMulti} 道多空填空题（调用AI模型）...`,
+        minDuration: timeFillMulti.minTime,
+        maxDuration: timeFillMulti.maxTime
+      });
+    }
+
     // 最后阶段 - 根据总题目数量调整解析时间
-    const totalQuestions = countChoice + countTrueFalse + countFillInBlank;
+    const totalQuestions = countChoice + countMultipleChoice + countTrueFalse + countFillInBlank + countFillInBlankMulti;
     const parseTime = Math.max(600, totalQuestions * 100);
     const formatTime = Math.max(500, totalQuestions * 80);
     
@@ -2378,8 +2482,10 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
       // Call AI question generation service with extended timeout (180 seconds)
       apiResponse = await questionBankApi.generateQuestionsForBank(selectedQuestionBank.id, {
         countChoice,
+        countMultipleChoice,
         countTrueFalse,
-        countFillInBlank
+        countFillInBlank,
+        countFillInBlankMulti
       });
       
       apiCompleted = true;
@@ -2456,8 +2562,10 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
     // 1. 定义标准（确保统计和渲染完全同步）
     const typeRules = {
       single: ['single', 'single_choice'],
+      multiple: ['multiple', 'multiple_choice'],
       judgment: ['judgment', 'true_false'],
-      fill: ['fill', 'fill_in_blank', 'fill_in_the_blank']
+      fill: ['fill', 'fill_in_blank', 'fill_in_the_blank', 'fill_in_the_blank_single'],
+      fill_multi: ['fill_multi', 'fill_in_the_blank_multi']
     };
 
     try {
@@ -2469,9 +2577,11 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
       
       // 3. 统计新数量
       const singleCount = generatedBankQuestions.filter(q => typeRules.single.includes(q.type)).length;
+      const multipleCount = generatedBankQuestions.filter(q => typeRules.multiple.includes(q.type)).length;
       const judgmentCount = generatedBankQuestions.filter(q => typeRules.judgment.includes(q.type)).length;
       const fillCount = generatedBankQuestions.filter(q => typeRules.fill.includes(q.type)).length;
-      
+      const fillMultiCount = generatedBankQuestions.filter(q => typeRules.fill_multi.includes(q.type)).length;
+
       // 4. 更新内存中的题库详情（Source of Truth）
       setSelectedQuestionBank(prev => {
         if (!prev) return null;
@@ -2480,8 +2590,10 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
           questionStats: {
             ...prev.questionStats,
             single: (prev.questionStats?.single || 0) + singleCount,
+            multiple: (prev.questionStats?.multiple || 0) + multipleCount,
             judgment: (prev.questionStats?.judgment || 0) + judgmentCount,
             fill: (prev.questionStats?.fill || 0) + fillCount,
+            fill_multi: (prev.questionStats?.fill_multi || 0) + fillMultiCount,
             total: (prev.questionStats?.total || 0) + generatedBankQuestions.length
           }
         };
@@ -2629,7 +2741,7 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
   };
   
   // Handle question type change in bank details
-  const handleBankQuestionTypeChange = (type: 'single' | 'judgment' | 'fill') => {
+  const handleBankQuestionTypeChange = (type: 'single' | 'multiple' | 'judgment' | 'fill' | 'fill_multi') => {
     setSelectedQuestionType(type);
     if (selectedQuestionBank) {
       loadBankQuestions(selectedQuestionBank.id, type, true);
@@ -2653,21 +2765,26 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
       
       // Optimistic update: update question counts
       if (questionToRemove) {
-        const typeKey = questionToRemove.type === 'single_choice' ? 'single' : 
-                       questionToRemove.type === 'true_false' ? 'judgment' : 'fill';
-        
+        const typeKey = toBackendType(questionToRemove.type);
+
         const updatedBank = {
           ...selectedQuestionBank,
           questionCount: Math.max((selectedQuestionBank.questionCount || 0) - 1, 0),
-          singleChoiceCount: questionToRemove.type === 'single_choice' 
+          singleChoiceCount: questionToRemove.type === 'single_choice'
             ? Math.max((selectedQuestionBank.singleChoiceCount || 0) - 1, 0)
             : (selectedQuestionBank.singleChoiceCount || 0),
+          multipleChoiceCount: questionToRemove.type === 'multiple_choice'
+            ? Math.max((selectedQuestionBank.multipleChoiceCount || 0) - 1, 0)
+            : (selectedQuestionBank.multipleChoiceCount || 0),
           trueFalseCount: questionToRemove.type === 'true_false'
             ? Math.max((selectedQuestionBank.trueFalseCount || 0) - 1, 0)
             : (selectedQuestionBank.trueFalseCount || 0),
-          fillInBlankCount: questionToRemove.type === 'fill_in_blank'
+          fillInBlankCount: questionToRemove.type === 'fill_in_the_blank_single'
             ? Math.max((selectedQuestionBank.fillInBlankCount || 0) - 1, 0)
             : (selectedQuestionBank.fillInBlankCount || 0),
+          fillInBlankMultiCount: questionToRemove.type === 'fill_in_the_blank_multi'
+            ? Math.max((selectedQuestionBank.fillInBlankMultiCount || 0) - 1, 0)
+            : (selectedQuestionBank.fillInBlankMultiCount || 0),
           // Update questionStats for sidebar display
           questionStats: {
             ...selectedQuestionBank.questionStats,
@@ -5053,6 +5170,11 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
              </div>
               
              <div className="flex items-center gap-4">
+               {/* KS Check Button - Only visible to administrators */}
+               {(currentUser?.role === 'ADMIN' || currentUser?.role === 'ENTERPRISE_ADMIN') && (
+                 <KsCheckButton />
+               )}
+
                {/* Course Sort Button - Only visible to administrators */}
                {(currentUser?.role === 'ADMIN' || currentUser?.role === 'ENTERPRISE_ADMIN') && (
                  <button
@@ -6014,18 +6136,26 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                     
                     <div className="pt-4 mt-4" style={{ borderTop: '1px solid rgba(196, 30, 58, 0.08)' }}>
                       <h4 className="text-sm font-medium mb-3" style={{ color: '#5c4033' }}>题目分布</h4>
-                      <div className="grid grid-cols-3 gap-3">
-                        <div className="rounded-lg p-3 text-center transition-all" style={{ background: 'rgba(196, 30, 58, 0.04)' }}>
-                          <div className="text-lg font-semibold" style={{ color: '#c41e3a' }}>{bank.questionStats?.single || 0}</div>
+                      <div className="grid grid-cols-5 gap-2">
+                        <div className="rounded-lg p-2 text-center transition-all" style={{ background: 'rgba(196, 30, 58, 0.04)' }}>
+                          <div className="text-base font-semibold" style={{ color: '#c41e3a' }}>{bank.questionStats?.single || 0}</div>
                           <div className="text-xs mt-1" style={{ color: '#8b6b6b' }}>单选题</div>
                         </div>
-                        <div className="rounded-lg p-3 text-center transition-all" style={{ background: 'rgba(196, 30, 58, 0.04)' }}>
-                          <div className="text-lg font-semibold" style={{ color: '#c41e3a' }}>{bank.questionStats?.judgment || 0}</div>
+                        <div className="rounded-lg p-2 text-center transition-all" style={{ background: 'rgba(196, 30, 58, 0.04)' }}>
+                          <div className="text-base font-semibold" style={{ color: '#c41e3a' }}>{bank.questionStats?.multiple || 0}</div>
+                          <div className="text-xs mt-1" style={{ color: '#8b6b6b' }}>多选题</div>
+                        </div>
+                        <div className="rounded-lg p-2 text-center transition-all" style={{ background: 'rgba(196, 30, 58, 0.04)' }}>
+                          <div className="text-base font-semibold" style={{ color: '#c41e3a' }}>{bank.questionStats?.judgment || 0}</div>
                           <div className="text-xs mt-1" style={{ color: '#8b6b6b' }}>判断题</div>
                         </div>
-                        <div className="rounded-lg p-3 text-center transition-all" style={{ background: 'rgba(196, 30, 58, 0.04)' }}>
-                          <div className="text-lg font-semibold" style={{ color: '#c41e3a' }}>{bank.questionStats?.fill || 0}</div>
-                          <div className="text-xs mt-1" style={{ color: '#8b6b6b' }}>填空题</div>
+                        <div className="rounded-lg p-2 text-center transition-all" style={{ background: 'rgba(196, 30, 58, 0.04)' }}>
+                          <div className="text-base font-semibold" style={{ color: '#c41e3a' }}>{bank.questionStats?.fill || 0}</div>
+                          <div className="text-xs mt-1" style={{ color: '#8b6b6b' }}>单空填空</div>
+                        </div>
+                        <div className="rounded-lg p-2 text-center transition-all" style={{ background: 'rgba(196, 30, 58, 0.04)' }}>
+                          <div className="text-base font-semibold" style={{ color: '#c41e3a' }}>{bank.questionStats?.fill_multi || 0}</div>
+                          <div className="text-xs mt-1" style={{ color: '#8b6b6b' }}>多空填空</div>
                         </div>
                       </div>
                       <div className="flex items-center justify-between mt-4 pt-3" style={{ borderTop: '1px solid rgba(196, 30, 58, 0.05)' }}>
@@ -6157,6 +6287,18 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                             <div className="text-xs text-gray-500 mt-1">
                               {exam.totalQuestions} 题 · {exam.durationMinutes} 分钟 · 及格分: {exam.passingScore}分
                             </div>
+                            <div className="flex gap-1 mt-1">
+                              {exam.examPaperType === 'manual_upload' && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-orange-50 text-orange-700 border border-orange-200">
+                                  <i className="fas fa-file-pdf mr-1"></i>手动上传
+                                </span>
+                              )}
+                              {exam.scoreReleaseMode === 'manual_review' && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
+                                  <i className="fas fa-user-check mr-1"></i>审核后发布
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </td>
                         <td className="px-6 py-4">
@@ -6256,6 +6398,19 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                           >
                             <i className="fas fa-eye mr-1"></i> 详情
                           </button>
+                          {/* 成绩审核按钮 */}
+                          {exam.scoreReleaseMode === 'manual_review' && (
+                            <button
+                              onClick={() => {
+                                setSelectedExamForReview(exam);
+                                setShowScoreReviewModal(true);
+                              }}
+                              className="text-emerald-600 hover:text-emerald-700 transition-colors text-sm px-2 py-1 bg-emerald-50 rounded hover:bg-emerald-100"
+                              title="成绩审核"
+                            >
+                              <i className="fas fa-clipboard-check mr-1"></i> 审核
+                            </button>
+                          )}
                           {/* 非草稿状态显示延长按钮 */}
                           {exam.status !== 'draft' && (
                             <button
@@ -6540,12 +6695,16 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                         type="text" 
                         value={ownerSearchQuery}
                         onChange={(e) => handleSearchOwner(e.target.value)}
-                        onFocus={() => ownerSearchQuery.trim() !== '' && setShowOwnerSearchResults(true)}
-                        onBlur={() => setTimeout(() => setShowOwnerSearchResults(false), 200)}
                         className="w-full px-4 py-3 border-2 rounded-xl outline-none transition-all text-base pr-12"
                         style={{ borderColor: 'rgba(196, 30, 58, 0.2)' }}
-                        onFocus2={(e) => e.target.style.borderColor = '#c41e3a'}
-                        onBlur2={(e) => e.target.style.borderColor = 'rgba(196, 30, 58, 0.2)'}
+                        onFocus={(e) => {
+                          if (ownerSearchQuery.trim() !== '') setShowOwnerSearchResults(true);
+                          e.target.style.borderColor = '#c41e3a';
+                        }}
+                        onBlur={(e) => {
+                          setTimeout(() => setShowOwnerSearchResults(false), 200);
+                          e.target.style.borderColor = 'rgba(196, 30, 58, 0.2)';
+                        }}
                         placeholder="输入姓名或邮箱搜索责任人"
                         aria-label="搜索课程责任人"
                       />
@@ -6740,7 +6899,328 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
           </div>
         </div>
       )}
-      
+
+      {/* Score Review Modal */}
+      {showScoreReviewModal && selectedExamForReview && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 animate-fade-in">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-5xl h-[90vh] flex flex-col overflow-hidden">
+            {/* Header */}
+            <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center shrink-0">
+              <div>
+                <h3 className="text-lg font-bold text-gray-800">成绩审核 — {selectedExamForReview.title}</h3>
+                <p className="text-sm text-gray-500">{selectedExamForReview.examPaperType === 'manual_upload' ? '手动上传考卷' : '在线配置考卷'} · {selectedExamForReview.scoreReleaseMode === 'manual_review' ? '审核后发布' : '直接发布'}</p>
+              </div>
+              <button
+                onClick={() => {
+                  setShowScoreReviewModal(false);
+                  setSelectedExamForReview(null);
+                  setPendingReviews([]);
+                  setReviewedScores([]);
+                  setSelectedReviewIds([]);
+                  setReviewScoresMap({});
+                  setReviewCommentsMap({});
+                }}
+                className="text-gray-400 hover:text-gray-600 transition-colors"
+              >
+                <i className="fas fa-times text-xl"></i>
+              </button>
+            </div>
+
+            {/* Tab Switcher */}
+            <div className="px-6 py-3 border-b border-gray-200 flex gap-4 shrink-0">
+              <button
+                onClick={() => setReviewTab('pending')}
+                className={`text-sm font-medium px-4 py-2 rounded-lg transition-all ${reviewTab === 'pending' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+              >
+                待审核 ({pendingReviews.length})
+              </button>
+              <button
+                onClick={() => setReviewTab('reviewed')}
+                className={`text-sm font-medium px-4 py-2 rounded-lg transition-all ${reviewTab === 'reviewed' ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+              >
+                已审核 ({reviewedScores.length})
+              </button>
+              <button
+                onClick={async () => {
+                  if (!selectedExamForReview) return;
+                  setIsLoadingReviews(true);
+                  try {
+                    const [pendingData, reviewedData] = await Promise.all([
+                      examApi.getPendingReviews(selectedExamForReview.id),
+                      examApi.getReviewedScores(selectedExamForReview.id)
+                    ]);
+                    setPendingReviews(pendingData.results || []);
+                    setReviewedScores(reviewedData.results || []);
+                  } catch (error) {
+                    console.error('Failed to load reviews:', error);
+                  } finally {
+                    setIsLoadingReviews(false);
+                  }
+                }}
+                className="ml-auto text-sm text-blue-600 hover:text-blue-700 px-3 py-2"
+                disabled={isLoadingReviews}
+              >
+                <i className={`fas fa-sync-alt mr-1 ${isLoadingReviews ? 'fa-spin' : ''}`}></i>刷新
+              </button>
+            </div>
+
+            {/* Content */}
+            <div className="flex-1 overflow-auto p-6">
+              {reviewTab === 'pending' ? (
+                <>
+                  {pendingReviews.length === 0 ? (
+                    <div className="text-center py-12 text-gray-400">
+                      <i className="fas fa-check-circle text-4xl mb-3"></i>
+                      <p>暂无待审核的成绩</p>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Batch Actions */}
+                      <div className="flex items-center gap-3 mb-4 pb-4 border-b border-gray-100">
+                        <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={selectedReviewIds.length === pendingReviews.length && pendingReviews.length > 0}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedReviewIds(pendingReviews.map(r => r.id));
+                              } else {
+                                setSelectedReviewIds([]);
+                              }
+                            }}
+                            className="w-4 h-4"
+                          />
+                          全选
+                        </label>
+                        <span className="text-sm text-gray-500">已选 {selectedReviewIds.length} 人</span>
+                        <div className="ml-auto flex gap-2">
+                          <button
+                            onClick={async () => {
+                              if (selectedReviewIds.length === 0) {
+                                alert('请先选择要审核的学员');
+                                return;
+                              }
+                              if (!window.confirm(`确定要通过选中的 ${selectedReviewIds.length} 位学员的成绩吗？`)) return;
+                              setIsReviewing(true);
+                              try {
+                                const reviews = selectedReviewIds.map(id => ({
+                                  resultId: id,
+                                  status: 'approved' as const,
+                                  manualScore: reviewScoresMap[id],
+                                  comment: reviewCommentsMap[id] || '批量审核通过'
+                                }));
+                                await examApi.reviewScores(selectedExamForReview!.id, reviews);
+                                alert('批量审核通过成功');
+                                setSelectedReviewIds([]);
+                                // Refresh
+                                const pendingData = await examApi.getPendingReviews(selectedExamForReview!.id);
+                                setPendingReviews(pendingData.results || []);
+                              } catch (error: any) {
+                                alert(error.message || '审核失败');
+                              } finally {
+                                setIsReviewing(false);
+                              }
+                            }}
+                            disabled={isReviewing || selectedReviewIds.length === 0}
+                            className="px-4 py-2 bg-green-500 hover:bg-green-600 text-white rounded-lg text-sm font-medium disabled:opacity-50"
+                          >
+                            <i className="fas fa-check mr-1"></i>批量通过
+                          </button>
+                          <button
+                            onClick={async () => {
+                              if (!window.confirm('确定要一键通过所有待审核的成绩吗？')) return;
+                              setIsReviewing(true);
+                              try {
+                                await examApi.reviewAllScores(selectedExamForReview!.id, 'approved', '一键审核通过');
+                                alert('一键审核通过成功');
+                                const pendingData = await examApi.getPendingReviews(selectedExamForReview!.id);
+                                setPendingReviews(pendingData.results || []);
+                              } catch (error: any) {
+                                alert(error.message || '审核失败');
+                              } finally {
+                                setIsReviewing(false);
+                              }
+                            }}
+                            disabled={isReviewing}
+                            className="px-4 py-2 bg-primary hover:bg-blue-600 text-white rounded-lg text-sm font-medium disabled:opacity-50"
+                          >
+                            <i className="fas fa-check-double mr-1"></i>一键通过全部
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Review List */}
+                      <div className="space-y-4">
+                        {pendingReviews.map((result: any) => (
+                          <div key={result.id} className="bg-gray-50 rounded-xl p-4 border border-gray-200">
+                            <div className="flex items-start gap-4">
+                              <input
+                                type="checkbox"
+                                checked={selectedReviewIds.includes(result.id)}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setSelectedReviewIds([...selectedReviewIds, result.id]);
+                                  } else {
+                                    setSelectedReviewIds(selectedReviewIds.filter(id => id !== result.id));
+                                  }
+                                }}
+                                className="w-4 h-4 mt-1"
+                              />
+                              <div className="flex-1">
+                                <div className="flex items-center gap-3 mb-3">
+                                  <img
+                                    src={result.user?.avatar || '/default-product.png'}
+                                    alt=""
+                                    className="w-10 h-10 rounded-full"
+                                  />
+                                  <div>
+                                    <div className="font-medium text-gray-800">{result.user?.name || '未知用户'}</div>
+                                    <div className="text-xs text-gray-500">{result.user?.department || '未分配'} · {result.user?.email || ''}</div>
+                                  </div>
+                                  <div className="ml-auto text-sm text-gray-500">
+                                    用时: {Math.floor((result.durationUsed || 0) / 60)}分{result.durationUsed % 60}秒
+                                  </div>
+                                </div>
+
+                                {/* Auto-calculated score display */}
+                                <div className="mb-3 p-3 bg-white rounded-lg border border-gray-200">
+                                  <div className="text-sm text-gray-600 mb-2">自动判分结果：</div>
+                                  <div className="grid grid-cols-2 gap-2 text-sm">
+                                    {result.questions?.map((q: any) => {
+                                      const userAns = result.answers?.[q.id];
+                                      const hasAnswer = userAns !== undefined && userAns !== '';
+                                      return (
+                                        <div key={q.id} className={`flex items-center gap-2 p-2 rounded ${hasAnswer ? 'bg-green-50' : 'bg-red-50'}`}>
+                                          <span className="text-xs font-medium">{q.type === 'short_answer' ? '简答' : getTypeLabel(q.type)}</span>
+                                          <span className={`text-xs ${hasAnswer ? 'text-green-600' : 'text-red-500'}`}>
+                                            {hasAnswer ? '已作答' : '未作答'}
+                                          </span>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+
+                                {/* Manual scoring */}
+                                <div className="flex items-end gap-3">
+                                  <div className="flex-1">
+                                    <label className="block text-xs text-gray-500 mb-1">人工打分</label>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      max="100"
+                                      value={reviewScoresMap[result.id] ?? ''}
+                                      onChange={(e) => setReviewScoresMap({ ...reviewScoresMap, [result.id]: parseFloat(e.target.value) })}
+                                      placeholder="输入分数"
+                                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                    />
+                                  </div>
+                                  <div className="flex-[2]">
+                                    <label className="block text-xs text-gray-500 mb-1">评语</label>
+                                    <input
+                                      type="text"
+                                      value={reviewCommentsMap[result.id] || ''}
+                                      onChange={(e) => setReviewCommentsMap({ ...reviewCommentsMap, [result.id]: e.target.value })}
+                                      placeholder="可选：输入评语"
+                                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                    />
+                                  </div>
+                                  <button
+                                    onClick={async () => {
+                                      setIsReviewing(true);
+                                      try {
+                                        await examApi.reviewScores(selectedExamForReview!.id, [{
+                                          resultId: result.id,
+                                          status: 'approved',
+                                          manualScore: reviewScoresMap[result.id],
+                                          comment: reviewCommentsMap[result.id] || '审核通过'
+                                        }]);
+                                        alert('审核通过');
+                                        setSelectedReviewIds(selectedReviewIds.filter(id => id !== result.id));
+                                        const pendingData = await examApi.getPendingReviews(selectedExamForReview!.id);
+                                        setPendingReviews(pendingData.results || []);
+                                      } catch (error: any) {
+                                        alert(error.message || '审核失败');
+                                      } finally {
+                                        setIsReviewing(false);
+                                      }
+                                    }}
+                                    disabled={isReviewing}
+                                    className="px-4 py-2 bg-green-500 hover:bg-green-600 text-white rounded-lg text-sm font-medium disabled:opacity-50"
+                                  >
+                                    通过
+                                  </button>
+                                  <button
+                                    onClick={async () => {
+                                      setIsReviewing(true);
+                                      try {
+                                        await examApi.reviewScores(selectedExamForReview!.id, [{
+                                          resultId: result.id,
+                                          status: 'rejected',
+                                          comment: reviewCommentsMap[result.id] || '审核不通过'
+                                        }]);
+                                        alert('已驳回');
+                                        setSelectedReviewIds(selectedReviewIds.filter(id => id !== result.id));
+                                        const pendingData = await examApi.getPendingReviews(selectedExamForReview!.id);
+                                        setPendingReviews(pendingData.results || []);
+                                      } catch (error: any) {
+                                        alert(error.message || '驳回失败');
+                                      } finally {
+                                        setIsReviewing(false);
+                                      }
+                                    }}
+                                    disabled={isReviewing}
+                                    className="px-4 py-2 bg-red-500 hover:bg-red-600 text-white rounded-lg text-sm font-medium disabled:opacity-50"
+                                  >
+                                    驳回
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  {reviewedScores.length === 0 ? (
+                    <div className="text-center py-12 text-gray-400">
+                      <i className="fas fa-inbox text-4xl mb-3"></i>
+                      <p>暂无已审核的成绩</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {reviewedScores.map((result: any) => (
+                        <div key={result.id} className="bg-gray-50 rounded-xl p-4 border border-gray-200 flex items-center gap-4">
+                          <img src={result.user?.avatar || '/default-product.png'} alt="" className="w-10 h-10 rounded-full" />
+                          <div className="flex-1">
+                            <div className="font-medium text-gray-800">{result.user?.name || '未知用户'}</div>
+                            <div className="text-xs text-gray-500">
+                              {result.user?.department || '未分配'}
+                              {result.reviewComment && ` · ${result.reviewComment}`}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className={`text-lg font-bold ${result.reviewStatus === 'approved' ? 'text-green-600' : 'text-red-500'}`}>
+                              {result.manualScore ?? result.score} 分
+                            </div>
+                            <div className="text-xs text-gray-500">
+                              {result.reviewStatus === 'approved' ? '已通过' : '已驳回'}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* User Edit Modal */}
       {isUserModalOpen && editingUser && (
         <div className="fixed inset-0 flex items-center justify-center z-50 animate-fade-in" style={{ backgroundColor: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
@@ -7983,10 +8463,13 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                                 {question.type === 'single_choice' && (
                                   <span className="inline-block px-2 py-0.5 rounded text-xs mr-2 mb-2" style={{ backgroundColor: 'rgba(196, 30, 58, 0.1)', color: '#c41e3a' }}>单选题</span>
                                 )}
+                                {question.type === 'multiple_choice' && (
+                                  <span className="inline-block px-2 py-0.5 rounded text-xs mr-2 mb-2" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', color: '#2563eb' }}>多选题</span>
+                                )}
                                 {question.type === 'true_false' && (
                                   <span className="inline-block px-2 py-0.5 rounded text-xs mr-2 mb-2" style={{ backgroundColor: 'rgba(245, 158, 11, 0.1)', color: '#b45309' }}>判断题</span>
                                 )}
-                                {question.type === 'fill_in_the_blank' && (
+                                {(question.type === 'fill_in_the_blank_single' || question.type === 'fill_in_the_blank_multi') && (
                                   <span className="inline-block px-2 py-0.5 rounded text-xs mr-2 mb-2" style={{ backgroundColor: 'rgba(139, 92, 246, 0.1)', color: '#7c3aed' }}>填空题</span>
                                 )}
                                 <p className="text-sm font-medium" style={{ color: '#2d1810' }}>{question.text}</p>
@@ -7995,20 +8478,37 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                               {/* 选项 */}
                               {question.options && question.options.length > 0 && (
                                 <div className="mt-2 space-y-1 mb-3">
-                                  {question.options.map((option: any, optIndex: number) => {
-                                    const optionId = String.fromCharCode(65 + optIndex); // 生成 A, B, C, D...
-                                    const optionText = option;
-                                    const isCorrect = question.correctAnswer === optionText;
+                                  {(() => {
+                                    let correctAnswers: string[] = [];
+                                    if (question.type === 'multiple_choice' && question.correctAnswer) {
+                                      try {
+                                        const parsed = JSON.parse(question.correctAnswer);
+                                        if (Array.isArray(parsed)) correctAnswers = parsed;
+                                      } catch {
+                                        if (question.correctAnswer.includes(',')) {
+                                          correctAnswers = question.correctAnswer.split(',').map((s: string) => s.trim());
+                                        } else {
+                                          correctAnswers = [question.correctAnswer];
+                                        }
+                                      }
+                                    } else {
+                                      correctAnswers = [question.correctAnswer];
+                                    }
+                                    return question.options.map((option: any, optIndex: number) => {
+                                      const optionId = String.fromCharCode(65 + optIndex);
+                                      const optionText = option;
+                                      const isCorrect = correctAnswers.includes(optionText);
 
-                                    return (
-                                      <div key={optIndex} className="text-xs" style={{ color: isCorrect ? '#16a34a' : '#5c4033' }}>
-                                        <span className="font-medium">{optionId.toUpperCase()}.</span> {optionText}
-                                        {isCorrect && (
-                                          <span className="inline-block px-1.5 py-0.5 rounded text-xs ml-2" style={{ backgroundColor: 'rgba(22, 163, 74, 0.1)', color: '#16a34a' }}>正确答案</span>
-                                        )}
-                                      </div>
-                                    );
-                                  })}
+                                      return (
+                                        <div key={optIndex} className="text-xs" style={{ color: isCorrect ? '#16a34a' : '#5c4033' }}>
+                                          <span className="font-medium">{optionId.toUpperCase()}.</span> {optionText}
+                                          {isCorrect && (
+                                            <span className="inline-block px-1.5 py-0.5 rounded text-xs ml-2" style={{ backgroundColor: 'rgba(22, 163, 74, 0.1)', color: '#16a34a' }}>正确答案</span>
+                                          )}
+                                        </div>
+                                      );
+                                    });
+                                  })()}
                                 </div>
                               )}
 
@@ -8021,12 +8521,35 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                                 </div>
                               )}
 
-                              {/* 填空题答案 */}
-                              {question.type === 'fill_in_the_blank' && (!question.options || question.options.length === 0) && (
+                              {/* 单空填空题答案 */}
+                              {question.type === 'fill_in_the_blank_single' && (!question.options || question.options.length === 0) && (
                                 <div className="mt-2 mb-3">
                                   <div className="text-xs font-medium" style={{ color: '#16a34a' }}>
                                     正确答案: {question.correctAnswer}
                                   </div>
+                                </div>
+                              )}
+
+                              {/* 多空填空题答案 */}
+                              {question.type === 'fill_in_the_blank_multi' && (!question.options || question.options.length === 0) && (
+                                <div className="mt-2 mb-3 space-y-1">
+                                  {(() => {
+                                    try {
+                                      const parsed = JSON.parse(question.correctAnswer);
+                                      if (Array.isArray(parsed)) {
+                                        return parsed.map((ans: string, idx: number) => (
+                                          <div key={idx} className="text-xs font-medium" style={{ color: '#16a34a' }}>
+                                            第{idx + 1}空：{ans}
+                                          </div>
+                                        ));
+                                      }
+                                    } catch {}
+                                    return (
+                                      <div className="text-xs font-medium" style={{ color: '#16a34a' }}>
+                                        正确答案: {question.correctAnswer}
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
                               )}
 
@@ -8344,18 +8867,26 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                           生成题目
                       </button>
                    </div>
-                   <div className="grid grid-cols-3 gap-6">
+                   <div className="grid grid-cols-5 gap-4">
                        <div>
                           <label className="block text-xs font-bold text-gray-500 mb-1">单选题数量</label>
                           <input type="number" min="0" value={countChoice} onChange={e => setCountChoice(Number(e.target.value))} className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-purple-400" disabled={isGeneratingQuestions} />
+                       </div>
+                       <div>
+                          <label className="block text-xs font-bold text-gray-500 mb-1">多选题数量</label>
+                          <input type="number" min="0" value={countMultipleChoice} onChange={e => setCountMultipleChoice(Number(e.target.value))} className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-purple-400" disabled={isGeneratingQuestions} />
                        </div>
                        <div>
                           <label className="block text-xs font-bold text-gray-500 mb-1">判断题数量</label>
                           <input type="number" min="0" value={countTrueFalse} onChange={e => setCountTrueFalse(Number(e.target.value))} className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-purple-400" disabled={isGeneratingQuestions} />
                        </div>
                        <div>
-                          <label className="block text-xs font-bold text-gray-500 mb-1">填空题数量</label>
+                          <label className="block text-xs font-bold text-gray-500 mb-1">单空填空题数量</label>
                           <input type="number" min="0" value={countFillInBlank} onChange={e => setCountFillInBlank(Number(e.target.value))} className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-purple-400" disabled={isGeneratingQuestions} />
+                       </div>
+                       <div>
+                          <label className="block text-xs font-bold text-gray-500 mb-1">多空填空题数量</label>
+                          <input type="number" min="0" value={countFillInBlankMulti} onChange={e => setCountFillInBlankMulti(Number(e.target.value))} className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-purple-400" disabled={isGeneratingQuestions} />
                        </div>
                    </div>
                    
@@ -8397,18 +8928,26 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                           抽取题目
                       </button>
                    </div>
-                   <div className="grid grid-cols-3 gap-6">
+                   <div className="grid grid-cols-5 gap-4">
                        <div>
-                          <label className="block text-xs font-bold text-gray-500 mb-1">单选题数量 (题库中有: {currentBankStats.single} 题)</label>
+                          <label className="block text-xs font-bold text-gray-500 mb-1">单选题 (题库: {currentBankStats.single})</label>
                           <input type="number" min="0" value={countExtractChoice} onChange={e => setCountExtractChoice(Number(e.target.value))} className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-blue-400" disabled={isExtractingQuestions} />
                        </div>
                        <div>
-                          <label className="block text-xs font-bold text-gray-500 mb-1">判断题数量 (题库中有: {currentBankStats.judgment} 题)</label>
+                          <label className="block text-xs font-bold text-gray-500 mb-1">多选题 (题库: {currentBankStats.multiple})</label>
+                          <input type="number" min="0" value={countExtractMultipleChoice} onChange={e => setCountExtractMultipleChoice(Number(e.target.value))} className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-blue-400" disabled={isExtractingQuestions} />
+                       </div>
+                       <div>
+                          <label className="block text-xs font-bold text-gray-500 mb-1">判断题 (题库: {currentBankStats.judgment})</label>
                           <input type="number" min="0" value={countExtractTrueFalse} onChange={e => setCountExtractTrueFalse(Number(e.target.value))} className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-blue-400" disabled={isExtractingQuestions} />
                        </div>
                        <div>
-                          <label className="block text-xs font-bold text-gray-500 mb-1">填空题数量 (题库中有: {currentBankStats.fill} 题)</label>
+                          <label className="block text-xs font-bold text-gray-500 mb-1">单空填空 (题库: {currentBankStats.fill})</label>
                           <input type="number" min="0" value={countExtractFillInBlank} onChange={e => setCountExtractFillInBlank(Number(e.target.value))} className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-blue-400" disabled={isExtractingQuestions} />
+                       </div>
+                       <div>
+                          <label className="block text-xs font-bold text-gray-500 mb-1">多空填空 (题库: {currentBankStats.fill_multi})</label>
+                          <input type="number" min="0" value={countExtractFillInBlankMulti} onChange={e => setCountExtractFillInBlankMulti(Number(e.target.value))} className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-blue-400" disabled={isExtractingQuestions} />
                        </div>
                    </div>
                     
@@ -8477,17 +9016,19 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                                                   className="text-xs bg-white border border-gray-300 rounded px-2 py-1 text-gray-600 outline-none"
                                               >
                                                   <option value="single_choice">单选题</option>
+                                                  <option value="multiple_choice">多选题</option>
                                                   <option value="true_false">判断题</option>
-                                                  <option value="fill_in_the_blank">填空题</option>
+                                                  <option value="fill_in_the_blank_single">填空题（单个空）</option>
+                                                  <option value="fill_in_the_blank_multi">多空填空题</option>
                                               </select>
                                               <span className="text-xs text-red-400 ml-2">* 请务必设置正确答案</span>
                                           </div>
 
                                           {/* Question Text */}
-                                          <input 
-                                              value={q.text} 
+                                          <input
+                                              value={q.text}
                                               onChange={(e) => updateQuestion(q.id, 'text', e.target.value)}
-                                              placeholder={q.type === 'fill_in_the_blank' ? "请输入题目，使用四个下划线 ____ 代表填空位置" : "请输入题目内容..."}
+                                              placeholder={q.type === 'fill_in_the_blank_single' || q.type === 'fill_in_the_blank_multi' ? "请输入题目，使用四个下划线 ____ 代表填空位置" : "请输入题目内容..."}
                                               className="w-full border border-gray-300 rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
                                           />
 
@@ -8498,14 +9039,14 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                                                   {q.options.map((opt, optIndex) => (
                                                       <div key={optIndex} className="flex items-center gap-3">
                                                           <div className="flex items-center gap-2">
-                                                              <input 
-                                                                  type="radio" 
+                                                              <input
+                                                                  type="radio"
                                                                   name={`question-${q.id}-answer`}
                                                                   checked={q.correctAnswer === opt}
                                                                   onChange={() => updateQuestion(q.id, 'correctAnswer', opt)}
                                                                   className="text-purple-500 focus:ring-purple-500"
                                                               />
-                                                              <input 
+                                                              <input
                                                                   value={opt}
                                                                   onChange={(e) => {
                                                                       const newOptions = [...q.options];
@@ -8521,11 +9062,50 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                                               </div>
                                           )}
 
-                                          {/* Fill in the Blank Answer */}
-                                          {q.type === 'fill_in_the_blank' && (
+                                          {/* Options for Multiple Choice */}
+                                          {q.type === 'multiple_choice' && (
+                                              <div className="space-y-3">
+                                                  <label className="block text-sm font-medium text-gray-700">选项（可勾选多个正确答案）</label>
+                                                  {q.options.map((opt, optIndex) => {
+                                                    let selectedOpts: string[] = [];
+                                                    try { selectedOpts = JSON.parse(q.correctAnswer || '[]'); } catch {}
+                                                    if (!Array.isArray(selectedOpts)) selectedOpts = [];
+                                                    return (
+                                                      <div key={optIndex} className="flex items-center gap-3">
+                                                        <div className="flex items-center gap-2">
+                                                          <input
+                                                            type="checkbox"
+                                                            checked={selectedOpts.includes(opt)}
+                                                            onChange={() => {
+                                                              const newSelected = selectedOpts.includes(opt)
+                                                                ? selectedOpts.filter(v => v !== opt)
+                                                                : [...selectedOpts, opt];
+                                                              updateQuestion(q.id, 'correctAnswer', JSON.stringify(newSelected));
+                                                            }}
+                                                            className="text-purple-500 focus:ring-purple-500"
+                                                          />
+                                                          <input
+                                                            value={opt}
+                                                            onChange={(e) => {
+                                                              const newOptions = [...q.options];
+                                                              newOptions[optIndex] = e.target.value;
+                                                              updateQuestion(q.id, 'options', newOptions);
+                                                            }}
+                                                            className="w-full border border-gray-200 rounded-lg p-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+                                                            placeholder={`选项 ${optIndex + 1}`}
+                                                          />
+                                                        </div>
+                                                      </div>
+                                                    );
+                                                  })}
+                                              </div>
+                                          )}
+
+                                          {/* Fill in the Blank Single Answer */}
+                                          {q.type === 'fill_in_the_blank_single' && (
                                               <div>
                                                   <label className="block text-sm font-medium text-gray-700 mb-2">正确答案</label>
-                                                  <input 
+                                                  <input
                                                       value={q.correctAnswer}
                                                       onChange={(e) => updateQuestion(q.id, 'correctAnswer', e.target.value)}
                                                       placeholder="请输入正确答案"
@@ -8533,6 +9113,32 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                                                   />
                                               </div>
                                           )}
+
+                                          {/* Fill in the Blank Multi Answer */}
+                                          {q.type === 'fill_in_the_blank_multi' && (() => {
+                                              const blankCount = countBlanks(q.text) || 2;
+                                              let answers: string[] = [];
+                                              try { answers = JSON.parse(q.correctAnswer || '[]'); } catch {}
+                                              if (!Array.isArray(answers)) answers = [];
+                                              return (
+                                                <div className="space-y-3">
+                                                  <label className="block text-sm font-medium text-gray-700">各空答案</label>
+                                                  {Array.from({ length: blankCount }).map((_, idx) => (
+                                                    <input
+                                                      key={idx}
+                                                      value={answers[idx] || ''}
+                                                      onChange={(e) => {
+                                                        const newAnswers = [...answers];
+                                                        newAnswers[idx] = e.target.value;
+                                                        updateQuestion(q.id, 'correctAnswer', JSON.stringify(newAnswers));
+                                                      }}
+                                                      placeholder={`第 ${idx + 1} 空答案`}
+                                                      className="w-full border border-gray-300 rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 mb-2"
+                                                    />
+                                                  ))}
+                                                </div>
+                                              );
+                                          })()}
                                           
                                           {/* Question Analysis */}
                                           <div>
@@ -8666,7 +9272,7 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                           singleChoiceCount: 0,
                           trueFalseCount: 0,
                           fillInBlankCount: 0,
-                          questionStats: { single: 0, judgment: 0, fill: 0, total: 0 }
+                          questionStats: { single: 0, multiple: 0, judgment: 0, fill: 0, fill_multi: 0, total: 0 }
                         }]);
                       }
                       
@@ -8803,9 +9409,9 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                 <h4 className="text-sm font-medium mb-3" style={{ color: '#2d1810' }}>题目类型</h4>
                 <div className="space-y-2">
                   {/* Single Choice Questions */}
-                  <div 
+                  <div
                     className={`p-3 rounded-md border cursor-pointer transition-colors ${selectedQuestionType === 'single' ? '' : 'hover:bg-white'}`}
-                    style={selectedQuestionType === 'single' 
+                    style={selectedQuestionType === 'single'
                       ? { background: 'rgba(196, 30, 58, 0.05)', border: '1px solid #c41e3a' }
                       : { background: 'white', border: '1px solid rgba(196, 30, 58, 0.1)' }
                     }
@@ -8821,11 +9427,31 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                       </span>
                     </div>
                   </div>
-                  
+
+                  {/* Multiple Choice Questions */}
+                  <div
+                    className={`p-3 rounded-md border cursor-pointer transition-colors ${selectedQuestionType === 'multiple' ? '' : 'hover:bg-white'}`}
+                    style={selectedQuestionType === 'multiple'
+                      ? { background: 'rgba(196, 30, 58, 0.05)', border: '1px solid #c41e3a' }
+                      : { background: 'white', border: '1px solid rgba(196, 30, 58, 0.1)' }
+                    }
+                    onClick={() => handleBankQuestionTypeChange('multiple')}
+                  >
+                    <div className="flex justify-between items-center">
+                      <div className="flex items-center gap-2">
+                        <i className="fas fa-check-square text-sm" style={{ color: '#c41e3a' }}></i>
+                        <span className="text-sm font-medium" style={{ color: '#2d1810' }}>多选题</span>
+                      </div>
+                      <span className="text-xs px-2 py-1 rounded-full" style={{ background: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a' }}>
+                        {selectedQuestionBank.questionStats?.multiple || 0} 题
+                      </span>
+                    </div>
+                  </div>
+
                   {/* True/False Questions */}
-                  <div 
+                  <div
                     className={`p-3 rounded-md border cursor-pointer transition-colors ${selectedQuestionType === 'judgment' ? '' : 'hover:bg-white'}`}
-                    style={selectedQuestionType === 'judgment' 
+                    style={selectedQuestionType === 'judgment'
                       ? { background: 'rgba(196, 30, 58, 0.05)', border: '1px solid #c41e3a' }
                       : { background: 'white', border: '1px solid rgba(196, 30, 58, 0.1)' }
                     }
@@ -8841,11 +9467,11 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                       </span>
                     </div>
                   </div>
-                  
-                  {/* Fill in the Blank Questions */}
-                  <div 
+
+                  {/* Single Blank Fill Questions */}
+                  <div
                     className={`p-3 rounded-md border cursor-pointer transition-colors ${selectedQuestionType === 'fill' ? '' : 'hover:bg-white'}`}
-                    style={selectedQuestionType === 'fill' 
+                    style={selectedQuestionType === 'fill'
                       ? { background: 'rgba(196, 30, 58, 0.05)', border: '1px solid #c41e3a' }
                       : { background: 'white', border: '1px solid rgba(196, 30, 58, 0.1)' }
                     }
@@ -8854,10 +9480,30 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                     <div className="flex justify-between items-center">
                       <div className="flex items-center gap-2">
                         <i className="fas fa-pen text-sm" style={{ color: '#c41e3a' }}></i>
-                        <span className="text-sm font-medium" style={{ color: '#2d1810' }}>填空题</span>
+                        <span className="text-sm font-medium" style={{ color: '#2d1810' }}>填空题（单空）</span>
                       </div>
                       <span className="text-xs px-2 py-1 rounded-full" style={{ background: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a' }}>
                         {selectedQuestionBank.questionStats?.fill || 0} 题
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Multi Blank Fill Questions */}
+                  <div
+                    className={`p-3 rounded-md border cursor-pointer transition-colors ${selectedQuestionType === 'fill_multi' ? '' : 'hover:bg-white'}`}
+                    style={selectedQuestionType === 'fill_multi'
+                      ? { background: 'rgba(196, 30, 58, 0.05)', border: '1px solid #c41e3a' }
+                      : { background: 'white', border: '1px solid rgba(196, 30, 58, 0.1)' }
+                    }
+                    onClick={() => handleBankQuestionTypeChange('fill_multi')}
+                  >
+                    <div className="flex justify-between items-center">
+                      <div className="flex items-center gap-2">
+                        <i className="fas fa-pen-fancy text-sm" style={{ color: '#c41e3a' }}></i>
+                        <span className="text-sm font-medium" style={{ color: '#2d1810' }}>填空题（多空）</span>
+                      </div>
+                      <span className="text-xs px-2 py-1 rounded-full" style={{ background: 'rgba(196, 30, 58, 0.08)', color: '#c41e3a' }}>
+                        {selectedQuestionBank.questionStats?.fill_multi || 0} 题
                       </span>
                     </div>
                   </div>
@@ -8938,7 +9584,7 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                           </div>
                           <div className="flex items-center gap-2">
                             <button
-                              onClick={() => startEditQuestion(question)}
+                              onClick={() => console.log('编辑题目:', question)}
                               className="transition-colors hover:opacity-80"
                               style={{ color: '#c41e3a' }}
                               title="编辑题目"
@@ -9114,18 +9760,26 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                    {/* 基于课程文件夹出题 */}
                    {bankActiveGenerationTab === 'folder' && (
                      <div>
-                       <div className="grid grid-cols-3 gap-6">
+                       <div className="grid grid-cols-5 gap-4">
                          <div>
                            <label className="block text-xs font-bold mb-1" style={{ color: '#8b6b6b' }}>单选题数量</label>
                            <input type="number" min="0" value={countChoice} onChange={e => setCountChoice(Number(e.target.value))} className="w-full border rounded-lg p-2 text-sm outline-none focus:border-[#c41e3a] focus:ring-1 focus:ring-[#c41e3a]" style={{ borderColor: '#e8d5d5', backgroundColor: '#fdf8f8' }} disabled={isGeneratingBankQuestions} />
+                         </div>
+                         <div>
+                           <label className="block text-xs font-bold mb-1" style={{ color: '#8b6b6b' }}>多选题数量</label>
+                           <input type="number" min="0" value={countMultipleChoice} onChange={e => setCountMultipleChoice(Number(e.target.value))} className="w-full border rounded-lg p-2 text-sm outline-none focus:border-[#c41e3a] focus:ring-1 focus:ring-[#c41e3a]" style={{ borderColor: '#e8d5d5', backgroundColor: '#fdf8f8' }} disabled={isGeneratingBankQuestions} />
                          </div>
                          <div>
                            <label className="block text-xs font-bold mb-1" style={{ color: '#8b6b6b' }}>判断题数量</label>
                            <input type="number" min="0" value={countTrueFalse} onChange={e => setCountTrueFalse(Number(e.target.value))} className="w-full border rounded-lg p-2 text-sm outline-none focus:border-[#c41e3a] focus:ring-1 focus:ring-[#c41e3a]" style={{ borderColor: '#e8d5d5', backgroundColor: '#fdf8f8' }} disabled={isGeneratingBankQuestions} />
                          </div>
                          <div>
-                           <label className="block text-xs font-bold mb-1" style={{ color: '#8b6b6b' }}>填空题数量</label>
+                           <label className="block text-xs font-bold mb-1" style={{ color: '#8b6b6b' }}>单空填空题数量</label>
                            <input type="number" min="0" value={countFillInBlank} onChange={e => setCountFillInBlank(Number(e.target.value))} className="w-full border rounded-lg p-2 text-sm outline-none focus:border-[#c41e3a] focus:ring-1 focus:ring-[#c41e3a]" style={{ borderColor: '#e8d5d5', backgroundColor: '#fdf8f8' }} disabled={isGeneratingBankQuestions} />
+                         </div>
+                         <div>
+                           <label className="block text-xs font-bold mb-1" style={{ color: '#8b6b6b' }}>多空填空题数量</label>
+                           <input type="number" min="0" value={countFillInBlankMulti} onChange={e => setCountFillInBlankMulti(Number(e.target.value))} className="w-full border rounded-lg p-2 text-sm outline-none focus:border-[#c41e3a] focus:ring-1 focus:ring-[#c41e3a]" style={{ borderColor: '#e8d5d5', backgroundColor: '#fdf8f8' }} disabled={isGeneratingBankQuestions} />
                          </div>
                        </div>
 
@@ -9266,7 +9920,8 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                                  <div className="w-32 text-sm" style={{ color: '#5c4033' }}>
                                    {typeConfig.type === 'single_choice' && '单选题'}
                                    {typeConfig.type === 'true_false' && '判断题'}
-                                   {typeConfig.type === 'fill_in_the_blank' && '填空题'}
+                                   {typeConfig.type === 'fill_in_the_blank_single' && '填空题（单空）'}
+                                   {typeConfig.type === 'fill_in_the_blank_multi' && '填空题（多空）'}
                                  </div>
                                  <div className="flex-1">
                                    <input
@@ -9394,9 +10049,7 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                                           {/* Question Type */}
                                           <div className="flex items-center gap-2 mb-2">
                                               <span className="text-xs bg-white border rounded-lg px-2 py-1" style={{ borderColor: '#e8d5d5', color: '#5c4033' }}>
-                                                {q.type === 'single_choice' ? '单选题' :
-                                                 q.type === 'true_false' ? '判断题' :
-                                                 q.type === 'fill_in_the_blank' ? '填空题' : q.type}
+                                                {getTypeLabel(q.type)}
                                               </span>
                                           </div>
 
@@ -9548,9 +10201,9 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                   onReupload={async (documentId, file) => {
                     console.log(`重新上传文档: ${file.name} (${documentId})`);
                     try {
-                      // 调用 KnowledgeStackService 重新上传文档
-                      await knowledgeStackService.reuploadDocument(documentId, file);
-                      console.log('文档重新上传成功');
+                      // TODO: KnowledgeStackService 未接入
+                      console.warn('KnowledgeStackService 未接入，文档重新上传功能待实现');
+                      throw new Error('文档重新上传服务未接入');
                     } catch (error) {
                       console.error('重新上传文档失败:', error);
                       throw error;
@@ -9626,51 +10279,55 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                       value={newBankQuestion.type}
                       onChange={(e) => {
                         const selectedType = e.target.value as Question['type'];
-                        // Set default options based on question type
-                        let defaultOptions = ['', '', '', ''];
+                        let defaultOptions: string[] = ['', '', '', ''];
+                        let defaultCorrectAnswer = '';
                         if (selectedType === 'true_false') {
                           defaultOptions = ['正确', '错误'];
+                          defaultCorrectAnswer = '正确';
+                        } else if (selectedType === 'multiple_choice') {
+                          defaultOptions = ['', '', '', ''];
+                          defaultCorrectAnswer = '[]';
                         }
                         setNewBankQuestion({
-                          ...newBankQuestion, 
+                          ...newBankQuestion,
                           type: selectedType,
                           options: defaultOptions,
-                          // Reset correct answer when changing question type
-                          correctAnswer: selectedType === 'true_false' ? '正确' : ''
+                          correctAnswer: defaultCorrectAnswer
                         });
                       }}
                       className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-purple-400"
                     >
                       <option value="single_choice">单选题</option>
+                      <option value="multiple_choice">多选题</option>
                       <option value="true_false">判断题</option>
-                      <option value="fill_in_the_blank">填空题</option>
+                      <option value="fill_in_the_blank_single">填空题（单个空）</option>
+                      <option value="fill_in_the_blank_multi">多空填空题</option>
                     </select>
                   </div>
-                  
+
                   {/* Question Text */}
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">题目内容</label>
-                    <textarea 
+                    <textarea
                       value={newBankQuestion.text}
                       onChange={(e) => setNewBankQuestion({...newBankQuestion, text: e.target.value})}
-                      placeholder={newBankQuestion.type === 'fill_in_the_blank' ? "请输入题目，使用四个下划线 ____ 代表填空位置" : "请输入题目内容..."}
+                      placeholder={newBankQuestion.type === 'fill_in_the_blank_single' || newBankQuestion.type === 'fill_in_the_blank_multi' ? "请输入题目，使用四个下划线 ____ 代表填空位置" : "请输入题目内容..."}
                       className="w-full border border-gray-300 rounded p-3 text-sm outline-none focus:border-purple-400 h-24 resize-none"
                     ></textarea>
                   </div>
-                  
-                  {/* Options (for Single Choice and True/False) */}
-                  {(newBankQuestion.type === 'single_choice' || newBankQuestion.type === 'true_false') && (
+
+                  {/* Options (for Single Choice, Multiple Choice and True/False) */}
+                  {(newBankQuestion.type === 'single_choice' || newBankQuestion.type === 'multiple_choice' || newBankQuestion.type === 'true_false') && (
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">
-                        {newBankQuestion.type === 'single_choice' ? '选项' : '正确答案'}
+                        {newBankQuestion.type === 'single_choice' ? '选项' : newBankQuestion.type === 'multiple_choice' ? '选项（可勾选多个正确答案）' : '正确答案'}
                       </label>
                       <div className="space-y-3">
                         {newBankQuestion.type === 'true_false' ? (
-                          // True/False questions: Fixed options
                           <div className="flex gap-6">
                             <div className="flex items-center gap-3">
-                              <input 
-                                type="radio" 
+                              <input
+                                type="radio"
                                 name="bank-question-answer"
                                 checked={newBankQuestion.correctAnswer === '正确'}
                                 onChange={() => setNewBankQuestion({...newBankQuestion, correctAnswer: '正确'})}
@@ -9679,8 +10336,8 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                               <span className="text-sm font-medium">正确</span>
                             </div>
                             <div className="flex items-center gap-3">
-                              <input 
-                                type="radio" 
+                              <input
+                                type="radio"
                                 name="bank-question-answer"
                                 checked={newBankQuestion.correctAnswer === '错误'}
                                 onChange={() => setNewBankQuestion({...newBankQuestion, correctAnswer: '错误'})}
@@ -9689,18 +10346,48 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                               <span className="text-sm font-medium">错误</span>
                             </div>
                           </div>
+                        ) : newBankQuestion.type === 'multiple_choice' ? (
+                          newBankQuestion.options.map((option, index) => {
+                            let selectedOpts: string[] = [];
+                            try { selectedOpts = JSON.parse(newBankQuestion.correctAnswer || '[]'); } catch {}
+                            if (!Array.isArray(selectedOpts)) selectedOpts = [];
+                            return (
+                              <div key={index} className="flex items-center gap-3">
+                                <input
+                                  type="checkbox"
+                                  checked={selectedOpts.includes(option)}
+                                  onChange={() => {
+                                    const newSelected = selectedOpts.includes(option)
+                                      ? selectedOpts.filter(v => v !== option)
+                                      : [...selectedOpts, option];
+                                    setNewBankQuestion({...newBankQuestion, correctAnswer: JSON.stringify(newSelected)});
+                                  }}
+                                  className="text-purple-500 focus:ring-purple-500"
+                                />
+                                <input
+                                  value={option}
+                                  onChange={(e) => {
+                                    const newOptions = [...newBankQuestion.options];
+                                    newOptions[index] = e.target.value;
+                                    setNewBankQuestion({...newBankQuestion, options: newOptions});
+                                  }}
+                                  className="flex-1 border border-gray-300 rounded p-2 text-sm outline-none focus:border-purple-400"
+                                  placeholder={`选项 ${String.fromCharCode(65 + index)}`}
+                                />
+                              </div>
+                            );
+                          })
                         ) : (
-                          // Single Choice questions: Editable options
                           newBankQuestion.options.map((option, index) => (
                             <div key={index} className="flex items-center gap-3">
-                              <input 
-                                type="radio" 
+                              <input
+                                type="radio"
                                 name="bank-question-answer"
                                 checked={newBankQuestion.correctAnswer === option}
                                 onChange={() => setNewBankQuestion({...newBankQuestion, correctAnswer: option})}
                                 className="text-purple-500 focus:ring-purple-500"
                               />
-                              <input 
+                              <input
                                 value={option}
                                 onChange={(e) => {
                                   const newOptions = [...newBankQuestion.options];
@@ -9716,12 +10403,12 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                       </div>
                     </div>
                   )}
-                  
-                  {/* Correct Answer (for Fill in Blank) */}
-                  {newBankQuestion.type === 'fill_in_the_blank' && (
+
+                  {/* Correct Answer (for Single Fill in Blank) */}
+                  {newBankQuestion.type === 'fill_in_the_blank_single' && (
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">正确答案</label>
-                      <input 
+                      <input
                         type="text"
                         value={newBankQuestion.correctAnswer}
                         onChange={(e) => setNewBankQuestion({...newBankQuestion, correctAnswer: e.target.value})}
@@ -9730,6 +10417,32 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                       />
                     </div>
                   )}
+
+                  {/* Correct Answer (for Multi Fill in Blank) */}
+                  {newBankQuestion.type === 'fill_in_the_blank_multi' && (() => {
+                    const blankCount = countBlanks(newBankQuestion.text) || 2;
+                    let answers: string[] = [];
+                    try { answers = JSON.parse(newBankQuestion.correctAnswer || '[]'); } catch {}
+                    if (!Array.isArray(answers)) answers = [];
+                    return (
+                      <div className="space-y-3">
+                        <label className="block text-sm font-medium text-gray-700">各空答案</label>
+                        {Array.from({ length: blankCount }).map((_, idx) => (
+                          <input
+                            key={idx}
+                            value={answers[idx] || ''}
+                            onChange={(e) => {
+                              const newAnswers = [...answers];
+                              newAnswers[idx] = e.target.value;
+                              setNewBankQuestion({...newBankQuestion, correctAnswer: JSON.stringify(newAnswers)});
+                            }}
+                            placeholder={`第 ${idx + 1} 空答案`}
+                            className="w-full border border-gray-300 rounded p-2 text-sm outline-none focus:border-purple-400 mb-2"
+                          />
+                        ))}
+                      </div>
+                    );
+                  })()}
                   
                   {/* 解析输入 */}
                   <div className="mt-4">

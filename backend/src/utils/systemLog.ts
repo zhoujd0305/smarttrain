@@ -469,6 +469,8 @@ export const OperationTypeLabels: Record<OperationType, string> = {
   EXAM_START: '开始考试',
   EXAM_SUBMIT: '提交考试',
   EXAM_GRADE: '评分考试',
+  EXAM_REVIEW: '审核成绩',
+  EXAM_REVIEW_ALL: '一键审核成绩',
   // Question data
   QUESTION_CREATE: '创建题目',
   QUESTION_UPDATE: '更新题目',
