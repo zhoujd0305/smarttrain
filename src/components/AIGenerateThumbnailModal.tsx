@@ -57,16 +57,18 @@ const AIGenerateThumbnailModal: React.FC<AIGenerateThumbnailModalProps> = ({
 
     try {
       const response = await courseApi.generateCourseThumbnail(prompt, negativePrompt);
-      
-      if (response.success && response.data?.imageUrl) {
-        setGeneratedImageUrl(response.data.imageUrl);
+
+      // request() 已把 { success, data } 解包，兼容两种结构
+      const imageUrl = response?.imageUrl || response?.data?.imageUrl;
+      if (imageUrl) {
+        setGeneratedImageUrl(imageUrl);
         setSuccessMessage('封面图生成成功！');
       } else {
         setError('生成失败，请稍后重试');
       }
     } catch (err) {
       console.error('Failed to generate thumbnail:', err);
-      setError('生成失败，请稍后重试');
+      setError(`生成失败：${err instanceof Error ? err.message : '请稍后重试'}`);
     } finally {
       setIsGenerating(false);
     }
@@ -80,9 +82,11 @@ const AIGenerateThumbnailModal: React.FC<AIGenerateThumbnailModalProps> = ({
 
     try {
       const response = await courseApi.saveGeneratedThumbnail(generatedImageUrl);
-      
-      if (response.success && response.data?.imageUrl) {
-        onThumbnailGenerated(response.data.imageUrl);
+
+      // request() 已把 { success, data } 解包，兼容两种结构
+      const imageUrl = response?.imageUrl || response?.data?.imageUrl;
+      if (imageUrl) {
+        onThumbnailGenerated(imageUrl);
         setSuccessMessage('封面图保存成功！');
         // 延迟关闭模态框
         setTimeout(() => {
@@ -93,7 +97,7 @@ const AIGenerateThumbnailModal: React.FC<AIGenerateThumbnailModalProps> = ({
       }
     } catch (err) {
       console.error('Failed to save thumbnail:', err);
-      setError('保存失败，请稍后重试');
+      setError(`保存失败：${err instanceof Error ? err.message : '请稍后重试'}`);
     } finally {
       setIsSaving(false);
     }

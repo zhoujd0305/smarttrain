@@ -274,7 +274,7 @@ class PresenceGuardService {
         });
       }
     } catch (error: any) {
-      console.error(`AI 复核失败 evidenceId=${evidenceId}:`, error);
+      console.error(`AI 复核失败 evidenceId=${evidenceId}: ${error.message || error}`);
       await evidence.update({
         modelReviewStatus: 'failed',
         reviewErrorCode: error.code || 'AI_REVIEW_ERROR',

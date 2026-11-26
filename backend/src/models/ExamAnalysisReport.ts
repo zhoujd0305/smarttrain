@@ -64,7 +64,7 @@ ExamAnalysisReport.init(
     aiModel: {
       type: DataTypes.STRING(50),
       allowNull: true,
-      defaultValue: 'qwen3.5-plus',
+      defaultValue: 'DeepSeek-V4.1-Flash',
       field: 'ai_model',
       comment: '使用的AI模型名称',
     },

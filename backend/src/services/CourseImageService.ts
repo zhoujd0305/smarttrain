@@ -19,7 +19,9 @@ class CourseImageService {
   private readonly allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
   private readonly maxWidth = 1920;
   private readonly maxHeight = 1080;
-  private readonly maxFileSize = 5 * 1024 * 1024; // 5MB
+  // 与前端 ImageUploader 的上限保持一致（10MB）。即使前端压缩失败
+  // 回退为原图，后端仍能接收并用 sharp 压缩。
+  private readonly maxFileSize = 10 * 1024 * 1024; // 10MB
 
   constructor() {
     this.uploadDir = path.resolve(__dirname, '../../uploads/courses');
@@ -48,7 +50,7 @@ class CourseImageService {
     if (file.size > this.maxFileSize) {
       return {
         valid: false,
-        error: '图片大小不能超过 5MB'
+        error: '图片大小不能超过 10MB'
       };
     }
 

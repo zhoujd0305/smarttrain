@@ -170,18 +170,15 @@ const GrowthDashboard: React.FC<GrowthDashboardProps> = ({ refreshTrigger = 0 })
                 </thead>
                 <tbody>
                   {pointLogs.map((log) => {
-                    // 格式化时间 - 后端返回UTC时间，需要减去8小时得到北京时间
+                    // 格式化时间 - 只显示日期（北京时间）
                     const formatTime = (dateString: string) => {
                       const date = new Date(dateString);
-                      // 减去8小时（北京时间 = UTC+8）
-                      const beijingTime = new Date(date.getTime() - 8 * 60 * 60 * 1000);
-                      const year = beijingTime.getFullYear();
-                      const month = String(beijingTime.getMonth() + 1).padStart(2, '0');
-                      const day = String(beijingTime.getDate()).padStart(2, '0');
-                      const hour = String(beijingTime.getHours()).padStart(2, '0');
-                      const minute = String(beijingTime.getMinutes()).padStart(2, '0');
-                      const second = String(beijingTime.getSeconds()).padStart(2, '0');
-                      return `${year}/${month}/${day} ${hour}:${minute}:${second}`;
+                      return date.toLocaleDateString('zh-CN', {
+                        timeZone: 'Asia/Shanghai',
+                        year: 'numeric',
+                        month: '2-digit',
+                        day: '2-digit'
+                      }).replace(/\//g, '/');
                     };
                     return (
                     <tr key={log.id} className="border-b" style={{ borderColor: 'rgba(196, 30, 58, 0.05)' }}>

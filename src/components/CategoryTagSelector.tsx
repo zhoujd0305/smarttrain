@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { tagApi } from '../../services/apiService';
 import type { Tag } from '../../types';
 
@@ -16,8 +16,21 @@ export const CategoryTagSelector: React.FC<CategoryTagSelectorProps> = ({
   maxTags = 3
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
+  const [openUpwards, setOpenUpwards] = useState(false);
   const [allTags, setAllTags] = useState<Tag[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // 当组件靠近视口底部（例如新建课程弹窗的最后一个字段）时，
+  // 下拉面板改为向上展开，避免遮住弹窗底部的“保存”按钮。
+  const toggleExpanded = () => {
+    if (!isExpanded && containerRef.current) {
+      const rect = containerRef.current.getBoundingClientRect();
+      const estimatedPanelHeight = 360;
+      setOpenUpwards(window.innerHeight - rect.bottom < estimatedPanelHeight);
+    }
+    setIsExpanded(prev => !prev);
+  };
 
   // 加载所有标签
   useEffect(() => {
@@ -58,10 +71,10 @@ export const CategoryTagSelector: React.FC<CategoryTagSelectorProps> = ({
   const unselectedTags = allTags.filter(tag => !selectedTagIds.includes(tag.id));
 
   return (
-    <div className={`relative ${className}`}>
+    <div ref={containerRef} className={`relative ${className}`}>
       {/* 已选标签显示 */}
       <div
-        onClick={() => setIsExpanded(!isExpanded)}
+        onClick={toggleExpanded}
         className="flex items-center justify-between p-3 bg-white border border-gray-200 rounded-lg cursor-pointer hover:border-blue-400 transition-colors"
       >
         <div className="flex items-center gap-2 flex-wrap">
@@ -85,7 +98,11 @@ export const CategoryTagSelector: React.FC<CategoryTagSelectorProps> = ({
 
       {/* 下拉选择面板 */}
       {isExpanded && (
-        <div className="absolute z-50 mt-2 w-full bg-white rounded-lg shadow-lg border border-gray-200 p-4 animate-fade-in max-h-80 overflow-y-auto">
+        <div
+          className={`absolute z-50 w-full bg-white rounded-lg shadow-lg border border-gray-200 p-4 animate-fade-in max-h-80 overflow-y-auto ${
+            openUpwards ? 'bottom-full mb-2' : 'top-full mt-2'
+          }`}
+        >
           {isLoading ? (
             <div className="text-center py-4 text-gray-500">
               <i className="fas fa-spinner fa-spin mr-2"></i>

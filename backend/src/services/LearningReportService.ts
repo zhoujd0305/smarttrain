@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { formatLLMError, logLLMError } from '../utils/llmError';
 import ExamLearningReport from '../models/ExamLearningReport';
 import ExamResult from '../models/ExamResult';
 import Exam from '../models/Exam';
@@ -81,9 +82,9 @@ class LearningReportService {
   private retryConfig: RetryConfig;
 
   constructor() {
-    this.apiKey = process.env.ALIYUN_API_KEY || '';
-    this.apiUrl = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions';
-    this.model = 'qwen-plus';
+    this.apiKey = process.env.COREGPU_API_KEY || '';
+    this.apiUrl = process.env.COREGPU_API_URL || 'https://ai.api.coregpu.cn/v1/chat/completions';
+    this.model = process.env.COREGPU_MODEL || 'DeepSeek-V4.1-Flash';
     this.retryConfig = {
       maxRetries: 3,
       initialDelay: 2000, // 2秒
@@ -228,7 +229,7 @@ class LearningReportService {
         
         // 检查API Key是否配置
         if (!this.apiKey) {
-          throw new Error('ALIYUN_API_KEY is not configured');
+          throw new Error('COREGPU_API_KEY is not configured');
         }
 
         const response = await axios.post(
@@ -248,14 +249,20 @@ class LearningReportService {
             temperature: 0.7,
             max_tokens: 4000,
             top_p: 0.95,
-            response_format: { type: 'json_object' }
+            response_format: { type: 'json_object' },
+            // DeepSeek-V4.1 默认开启思考，报告要求直接输出 JSON，关闭思考避免
+            // reasoning tokens 占用 max_tokens 导致 JSON 被截断
+            ...(this.model.toLowerCase().startsWith('deepseek') &&
+            process.env.COREGPU_ENABLE_THINKING !== 'true'
+              ? { thinking: { type: 'disabled' } }
+              : {})
           },
           {
             headers: {
               'Authorization': `Bearer ${this.apiKey}`,
               'Content-Type': 'application/json'
             },
-            timeout: 60000
+            timeout: 120000
           }
         );
 
@@ -269,11 +276,10 @@ class LearningReportService {
         lastError = error;
         const isLastAttempt = attempt === this.retryConfig.maxRetries;
         
-        console.error(`[LearningReportService] AI API call failed on attempt ${attempt + 1}:`, error.message);
-        
-        if (error.response) {
-          console.error('[LearningReportService] AI API error response:', JSON.stringify(error.response.data));
-        }
+        logLLMError('[LearningReportService] AI API call failed', error, {
+          attempt: `${attempt + 1}/${this.retryConfig.maxRetries + 1}`,
+          model: this.model,
+        });
 
         // 如果是最后一次尝试，不再重试
         if (isLastAttempt) {
@@ -296,8 +302,10 @@ class LearningReportService {
       }
     }
 
-    console.error(`[LearningReportService] All ${this.retryConfig.maxRetries + 1} attempts failed`);
-    return null;
+    const detail = formatLLMError(lastError);
+    console.error(`[LearningReportService] All ${this.retryConfig.maxRetries + 1} attempts failed: ${detail}`);
+    // 把真实原因抛给上层，写入报告的失败信息，避免只显示“AI服务调用失败”
+    throw new Error(`AI服务调用失败: ${detail}`);
   }
 
   /**

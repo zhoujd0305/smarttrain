@@ -534,17 +534,21 @@ export class QuestionBankController {
       console.log(`\n步骤3: 获取文档的所有 chunks...`);
       let allChunks: any[] = [];
 
-      // 逐个获取每个文档的 chunks
-      for (const doc of documents) {
-        try {
-          console.log(`  获取文档 "${doc.name}" 的 chunks...`);
-          const docChunks = await knowledgeStackService.getAllChunksForDocument(doc.id);
-          console.log(`    ✅ 获取到 ${docChunks.length} 个 chunks`);
-          allChunks = allChunks.concat(docChunks);
-        } catch (error: any) {
-          console.error(`    ❌ 获取文档 "${doc.name}" 的 chunks 失败:`, error.message);
-        }
-      }
+      // 并行获取每个文档的 chunks（KS 只读接口，互不依赖）
+      const chunkResults = await Promise.all(
+        documents.map(async (doc: any) => {
+          try {
+            console.log(`  获取文档 "${doc.name}" 的 chunks...`);
+            const docChunks = await knowledgeStackService.getAllChunksForDocument(doc.id);
+            console.log(`    ✅ 获取到 ${docChunks.length} 个 chunks`);
+            return docChunks;
+          } catch (error: any) {
+            console.error(`    ❌ 获取文档 "${doc.name}" 的 chunks 失败:`, error.message);
+            return [];
+          }
+        })
+      );
+      allChunks = chunkResults.flat();
 
       console.log(`\n总共获取到 ${allChunks.length} 个 chunks`);
 

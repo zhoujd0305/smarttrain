@@ -3,6 +3,8 @@ import { Op } from 'sequelize';
 import Tag from '../models/Tag';
 import CourseTag from '../models/CourseTag';
 import Course from '../models/Course';
+import sequelize from '../models/index';
+import { recalculateTagUsageCounts } from '../services/TagUsageService';
 import { logDataModification } from '../utils/systemLog';
 
 interface AuthRequest extends Request {
@@ -330,50 +332,66 @@ export class TagController {
     try {
       const { courseId } = req.params;
       const { tagIds } = req.body;
-      
+
       if (!Array.isArray(tagIds)) {
         return res.status(400).json({ message: 'tagIds must be an array' });
       }
-      
+
       // 检查课程是否存在
       const course = await Course.findByPk(courseId);
       if (!course) {
         return res.status(404).json({ message: 'Course not found' });
       }
-      
-      // 删除该课程的所有现有标签关联
-      await CourseTag.destroy({
-        where: { courseId }
-      });
-      
-      // 创建新的标签关联
-      const newAssociations = [];
-      for (const tagId of tagIds) {
-        const tag = await Tag.findByPk(tagId);
-        if (tag) {
-          await CourseTag.create({
-            courseId,
-            tagId
-          });
-          newAssociations.push(tag);
-        }
-      }
-      
-      // 更新所有相关标签的使用次数
-      const allTagIds = [...new Set([...tagIds])];
-      for (const tagId of allTagIds) {
-        const count = await CourseTag.count({
-          where: { tagId }
+
+      // 去重并过滤无效值，避免重复关联触发唯一约束
+      const normalizedTagIds = [
+        ...new Set(
+          tagIds
+            .filter((tagId: any): tagId is string => typeof tagId === 'string' && tagId.trim() !== '')
+            .map((tagId: string) => tagId.trim())
+        )
+      ];
+
+      // 仅保留真实存在的标签，避免无效 ID 导致整个替换失败
+      const existingTags = normalizedTagIds.length > 0
+        ? await Tag.findAll({ where: { id: { [Op.in]: normalizedTagIds } } })
+        : [];
+      const validTagIds = existingTags.map(tag => tag.id);
+
+      await sequelize.transaction(async (transaction) => {
+        // 记录旧关联，替换完成后需要同时重算“被移除”的标签
+        const currentAssociations = await CourseTag.findAll({
+          where: { courseId },
+          attributes: ['tagId'],
+          transaction
         });
-        await Tag.update(
-          { usageCount: count },
-          { where: { id: tagId } }
-        );
-      }
-      
-      res.status(200).json({ 
+
+        const affectedTagIds = [
+          ...new Set([
+            ...currentAssociations.map(association => association.tagId),
+            ...validTagIds
+          ])
+        ];
+
+        await CourseTag.destroy({
+          where: { courseId },
+          transaction
+        });
+
+        if (validTagIds.length > 0) {
+          await CourseTag.bulkCreate(
+            validTagIds.map(tagId => ({ courseId, tagId })),
+            { transaction }
+          );
+        }
+
+        // 新旧标签都要重算，否则被移除标签的 usage_count 会残留
+        await recalculateTagUsageCounts(affectedTagIds, transaction);
+      });
+
+      res.status(200).json({
         message: 'Course tags updated successfully',
-        tags: newAssociations
+        tags: existingTags
       });
     } catch (error: any) {
       console.error('Error setting course tags:', error);

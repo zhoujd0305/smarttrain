@@ -110,6 +110,11 @@ const AvatarSelector: React.FC<AvatarSelectorProps> = ({
   // 重置头像相关状态
   const [isResetting, setIsResetting] = useState(false);
 
+  // 是否显示“重置头像”按钮。
+  // 该功能的后端接口（POST /users/reset-avatar）保持不变，仅在前端隐藏入口；
+  // 如需恢复，把下面的开关改为 true 即可。
+  const SHOW_RESET_AVATAR: boolean = false;
+
   // 获取所有分类
   const categories = ['全部', ...Array.from(new Set(BUILTIN_AVATARS.map(a => a.category)))];
 
@@ -289,6 +294,7 @@ const AvatarSelector: React.FC<AvatarSelectorProps> = ({
             >
               更换头像
             </button>
+            {SHOW_RESET_AVATAR && (
             <button
               onClick={handleResetAvatar}
               disabled={isResetting}
@@ -313,9 +319,12 @@ const AvatarSelector: React.FC<AvatarSelectorProps> = ({
                 </span>
               )}
             </button>
+            )}
           </div>
           <p className="text-xs text-gray-500 mt-1">
-            从头像库中选择您喜欢的头像，或重置为基于姓名的默认头像
+            {SHOW_RESET_AVATAR
+              ? '从头像库中选择您喜欢的头像，或重置为基于姓名的默认头像'
+              : '从头像库中选择您喜欢的头像'}
           </p>
         </div>
       </div>

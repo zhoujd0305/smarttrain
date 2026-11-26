@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Course, Exam, Question, File as FileType } from '../../types';
 import { generateExamQuestions } from '../../services/deepseekService';
-import { fileApi, courseApi, tagApi } from '../../services/apiService';
+import { fileApi, courseApi, departmentApi } from '../../services/apiService';
 import { useAuth } from '../context/AuthContext';
 import { useNotification } from '../context/NotificationContext';
 import ImageUploader from './ImageUploader';
@@ -10,6 +10,68 @@ import CategoryTagSelector from './CategoryTagSelector';
 
 // API基础URL配置 - 用于图片显示
 const API_BASE_URL = '';
+
+interface DepartmentOption {
+    id: string;
+    name: string;
+    parent_id: string | null;
+}
+
+interface DepartmentTreeNode extends DepartmentOption {
+    children: DepartmentTreeNode[];
+}
+
+interface FlatDepartmentNode extends DepartmentTreeNode {
+    level: number;
+}
+
+const buildDepartmentTree = (
+    departments: DepartmentOption[]
+): DepartmentTreeNode[] => {
+    const nodeMap = new Map<string, DepartmentTreeNode>();
+
+    departments.forEach((department) => {
+        nodeMap.set(department.id, {
+            ...department,
+            children: []
+        });
+    });
+
+    const roots: DepartmentTreeNode[] = [];
+
+    departments.forEach((department) => {
+        const node = nodeMap.get(department.id);
+
+        if (!node) {
+            return;
+        }
+
+        if (department.parent_id && nodeMap.has(department.parent_id)) {
+            nodeMap.get(department.parent_id)!.children.push(node);
+        } else {
+            roots.push(node);
+        }
+    });
+
+    return roots;
+};
+
+const flattenDepartmentTree = (
+    nodes: DepartmentTreeNode[],
+    level = 0
+): FlatDepartmentNode[] => {
+    return nodes.flatMap((node) => [
+        { ...node, level },
+        ...flattenDepartmentTree(node.children, level + 1)
+    ]);
+};
+
+const getDepartmentNames = (node: DepartmentTreeNode): string[] => {
+    return [
+        node.name,
+        ...node.children.flatMap(getDepartmentNames)
+    ];
+};
 
 interface DraftCourseEditModalProps {
     isOpen: boolean;
@@ -57,8 +119,49 @@ const DraftCourseEditModal: React.FC<DraftCourseEditModalProps> = ({
   const [originalTargetDepartments, setOriginalTargetDepartments] = useState<string[]>([]);
   const [isSavingDepartment, setIsSavingDepartment] = useState<boolean>(false);
 
-  // 部门列表常量
-  const ALL_DEPARTMENTS = ['财务部', '场地运营部', '多元化经营部', '副总经理室', '人事行政部', '市场部', '文娱商务活动部', '舞台技术部', '香港', '雅辰-总经理室', '演艺节目部', '业务发展及合约部', '资产管理部', '资产管理部-工程', '总经理室'];
+  // 部门列表：接口失败时使用备用列表
+  const DEFAULT_DEPARTMENTS = ['JLL-大物业', 'JLL-文演物业', '业务发展及合约部', '业务发展部-IT', '业务发展部-投资', '业务发展部-法务', '人事行政部', '人事行政部-人事', '人事行政部-行政', '副总经理室', '场地运营部', '多元化经营部', '市场营销部', '市场部', '总经理室', '文娱商务活动部', '演艺节目部', '舞台技术部', '财务部', '资产管理部', '资产管理部-工程', '资产管理部-物业', '资产管理部-租务', '雅辰-总经理室', '香港'];
+  const [allDepartments, setAllDepartments] = useState<DepartmentOption[]>(
+    () => DEFAULT_DEPARTMENTS.map((name, index) => ({
+      id: `fallback-${index}`,
+      name,
+      parent_id: null
+    }))
+  );
+
+  // 从后端加载最新部门列表（每次打开弹窗时刷新）
+  useEffect(() => {
+    if (!isOpen) return;
+
+    let cancelled = false;
+
+    departmentApi.getAllDepartments()
+      .then((departments: any[]) => {
+        const departmentRecords: DepartmentOption[] = Array.isArray(departments)
+          ? departments
+              .filter((dept: any) => dept?.name !== 'Default')
+              .map((dept: any, index: number) => ({
+                id: String(dept?.id || `api-${index}`),
+                name: String(dept?.name || '').trim(),
+                parent_id: dept?.parent_id
+                  ? String(dept.parent_id)
+                  : null
+              }))
+              .filter((dept: DepartmentOption) => Boolean(dept.name))
+          : [];
+
+        if (!cancelled && departmentRecords.length > 0) {
+          setAllDepartments(departmentRecords);
+        }
+      })
+      .catch((error: any) => {
+        console.warn('加载部门列表失败，使用备用部门列表:', error);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
   const [description, setDescription] = useState('');
   const [author, setAuthor] = useState(''); // Default will be set from currentUser
   const [duration, setDuration] = useState<number>(15);
@@ -127,6 +230,87 @@ const DraftCourseEditModal: React.FC<DraftCourseEditModalProps> = ({
 
   // 删除课程资源相关状态
   const [deletingFileIndex, setDeletingFileIndex] = useState<number | null>(null);
+
+  const departmentTree = buildDepartmentTree(allDepartments);
+  const visibleDepartmentNames = allDepartments.map(
+    (department) => department.name
+  );
+
+  const allDepartmentsSelected =
+    visibleDepartmentNames.length > 0 &&
+    visibleDepartmentNames.every((name) =>
+      targetDepartments.includes(name)
+    );
+
+  const toggleDepartment = (
+    node: DepartmentTreeNode,
+    checked: boolean
+  ) => {
+    const names = getDepartmentNames(node);
+
+    setTargetDepartments((currentDepartments) => {
+      const nextDepartments = new Set(currentDepartments);
+
+      names.forEach((name) => {
+        if (checked) {
+          nextDepartments.add(name);
+        } else {
+          nextDepartments.delete(name);
+        }
+      });
+
+      return Array.from(nextDepartments);
+    });
+  };
+
+  const renderDepartmentNode = (
+    node: DepartmentTreeNode,
+    level = 0
+  ): React.ReactNode => {
+    const nodeNames = getDepartmentNames(node);
+    const selectedCount = nodeNames.filter((name) =>
+      targetDepartments.includes(name)
+    ).length;
+    const checked = selectedCount === nodeNames.length;
+    const indeterminate =
+      selectedCount > 0 && selectedCount < nodeNames.length;
+
+    return (
+      <React.Fragment key={`visible-${node.id}`}>
+        <div
+          className="flex items-center gap-3 min-w-0"
+          style={{ paddingLeft: `${level * 20}px` }}
+        >
+          <input
+            type="checkbox"
+            id={`dept-visible-${node.id}`}
+            checked={checked}
+            ref={(element) => {
+              if (element) {
+                element.indeterminate = indeterminate;
+              }
+            }}
+            onChange={(event) =>
+              toggleDepartment(node, event.target.checked)
+            }
+            className="w-4 h-4 flex-shrink-0 text-primary focus:ring-primary border-gray-300 rounded"
+          />
+          <label
+            htmlFor={`dept-visible-${node.id}`}
+            className={`text-sm text-gray-700 break-words ${
+              node.children.length > 0 ? 'font-semibold' : ''
+            }`}
+          >
+            {node.name}
+          </label>
+        </div>
+
+        {node.children.map((child) =>
+          renderDepartmentNode(child, level + 1)
+        )}
+      </React.Fragment>
+    );
+  };
 
   // Set default author and department from current user when component mounts
   useEffect(() => {
@@ -323,7 +507,7 @@ const DraftCourseEditModal: React.FC<DraftCourseEditModalProps> = ({
 
     try {
       // Call API to delete file (this will also delete from KS)
-      await fileApi.deleteFile(fileId);
+      const deleteResult: any = await fileApi.deleteFile(fileId);
 
       // Update local state after successful deletion
       const newFiles = [...uploadedFiles];
@@ -340,12 +524,17 @@ const DraftCourseEditModal: React.FC<DraftCourseEditModalProps> = ({
       if (initialData?.id) {
         const updatedCourseData = {
           ...initialData,
+          thumbnail: getCurrentThumbnail(),
           fileIds: newFileIds
         };
         await onSave(updatedCourseData, undefined);
       }
 
-      showNotification('课程资源已删除', 'success');
+      if (deleteResult?.warning) {
+        showNotification(deleteResult.warning, 'warning');
+      } else {
+        showNotification('课程资源已删除', 'success');
+      }
     } catch (error: any) {
       console.error('Failed to delete course resource:', error);
       showNotification(error.message || '删除课程资源失败', 'error');
@@ -531,14 +720,20 @@ const DraftCourseEditModal: React.FC<DraftCourseEditModalProps> = ({
     }
   };
 
+  // 当前应保存的封面：优先使用刚上传的地址/裁剪预览，避免局部保存时
+  // 用 initialData 里的旧封面把新上传的封面覆盖掉。
+  const getCurrentThumbnail = () =>
+    thumbnailUrl || thumbnailPreviewUrl || initialData?.thumbnail || '/default-course.png';
+
   // 新增：更新课程，关联新上传的文件
   const updateCourseWithNewFiles = async (newFileIds: string[]) => {
     try {
       // 合并现有的fileIds和新的fileIds
       const allFileIds = [...fileIds, ...newFileIds];
-      
+
       const courseData = {
         ...initialData,
+        thumbnail: getCurrentThumbnail(),
         fileIds: allFileIds,
         isDownloadable: isDownloadable
       };
@@ -563,6 +758,7 @@ const DraftCourseEditModal: React.FC<DraftCourseEditModalProps> = ({
       setIsSavingDepartment(true);
       const courseData = {
         ...initialData,
+        thumbnail: getCurrentThumbnail(),
         target_departments: targetDepartments,
         targetDepartments: targetDepartments
       };
@@ -592,6 +788,7 @@ const DraftCourseEditModal: React.FC<DraftCourseEditModalProps> = ({
       setIsSavingDownloadable(true);
       const courseData = {
         ...initialData,
+        thumbnail: getCurrentThumbnail(),
         isDownloadable: isDownloadable
       };
 
@@ -630,6 +827,7 @@ const DraftCourseEditModal: React.FC<DraftCourseEditModalProps> = ({
       setIsSavingBasicInfo(true);
       const courseData = {
         ...initialData,
+        thumbnail: getCurrentThumbnail(),
         title: courseTitle,
         department: department,
         tags: selectedTagIds.map(id => ({ id, name: '', color: '', createdBy: '', usageCount: 0, createdAt: '', updatedAt: '' })),
@@ -697,7 +895,7 @@ const DraftCourseEditModal: React.FC<DraftCourseEditModalProps> = ({
         
         // Use default thumbnail - use uploaded thumbnail or default course image
         // Priority: 1. newly uploaded thumbnail (thumbnailUrl) 2. preview thumbnail 3. existing thumbnail 4. default
-        const finalThumbnailUrl = thumbnailUrl || thumbnailPreviewUrl || initialData?.thumbnail || '/default-course.png';
+        const finalThumbnailUrl = getCurrentThumbnail();
         
         const newCourse: Course = {
             id: initialData?.id || '', // Empty string for new courses
@@ -827,8 +1025,15 @@ const DraftCourseEditModal: React.FC<DraftCourseEditModalProps> = ({
 
       console.log('Thumbnail upload response data:', data);
 
+      // request() 已经把后端返回的 { success, data } 解包成 data，
+      // 这里不能再取 data.data，否则会是 undefined。
+      const imageUrl = data?.imageUrl || data?.data?.imageUrl;
+      if (!imageUrl) {
+        throw new Error('服务器未返回图片地址');
+      }
+
       // Update thumbnail URL
-      setThumbnailUrl(data.data.imageUrl);
+      setThumbnailUrl(imageUrl);
       showNotification('封面图上传成功', 'success');
     } catch (error) {
       console.error('Failed to upload thumbnail:', error);
@@ -1475,9 +1680,15 @@ const DraftCourseEditModal: React.FC<DraftCourseEditModalProps> = ({
                                     onChange={(e) => setDepartment(e.target.value)}
                                     className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none bg-white"
                                   >
-                                     {['财务部', '场地运营部', '多元化经营部', '副总经理室', '人事行政部', '市场部', '文娱商务活动部', '舞台技术部', '香港', '雅辰-总经理室', '演艺节目部', '业务发展及合约部', '资产管理部', '资产管理部-工程', '总经理室'].map(dept => (
+                                     {Array.from(new Set([
+                                       ...allDepartments.map(dept => dept.name),
+                                       // 保留课程当前部门，避免编辑旧课程时值不在选项里
+                                       ...(department ? [department] : [])
+                                     ]))
+                                       .filter(name => name && name !== 'Default')
+                                       .map(dept => (
                                          <option key={dept} value={dept}>{dept}</option>
-                                     ))}
+                                       ))}
                                   </select>
                                </div>
                              </div>
@@ -1487,18 +1698,10 @@ const DraftCourseEditModal: React.FC<DraftCourseEditModalProps> = ({
                                 <label className="block text-sm font-bold text-gray-700 mb-2">课程标签</label>
                                 <CategoryTagSelector
                                   selectedTagIds={selectedTagIds}
-                                  onChange={async (tagIds) => {
+                                  onChange={(tagIds) => {
+                                    // 仅更新本地状态，保存课程时由 App.handleSaveCourse
+                                    // 统一提交，避免每次点击都发起一次替换请求。
                                     setSelectedTagIds(tagIds);
-                                    // 如果是编辑现有课程，立即保存标签
-                                    if (initialData?.id) {
-                                      try {
-                                        await tagApi.setCourseTags(initialData.id, tagIds);
-                                        showNotification('课程标签已更新，请记得保存！', 'success');
-                                      } catch (error) {
-                                        console.error('Failed to update course tags:', error);
-                                        showNotification('标签更新失败，请重试', 'error');
-                                      }
-                                    }
                                   }}
                                 />
                              </div>
@@ -1656,13 +1859,13 @@ const DraftCourseEditModal: React.FC<DraftCourseEditModalProps> = ({
                                         <input
                                           type="checkbox"
                                           id="select-all-departments"
-                                          checked={targetDepartments.length === ALL_DEPARTMENTS.length}
+                                          checked={allDepartmentsSelected}
                                           onChange={(e) => {
-                                            if (e.target.checked) {
-                                              setTargetDepartments([...ALL_DEPARTMENTS]);
-                                            } else {
-                                              setTargetDepartments([]);
-                                            }
+                                            setTargetDepartments(
+                                              e.target.checked
+                                                ? [...visibleDepartmentNames]
+                                                : []
+                                            );
                                           }}
                                           className="w-4 h-4 text-primary focus:ring-primary border-gray-300 rounded"
                                         />
@@ -1670,25 +1873,13 @@ const DraftCourseEditModal: React.FC<DraftCourseEditModalProps> = ({
                                           <span className="font-bold">全选</span> - 所有部门可见
                                         </label>
                                       </div>
-                                      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                                        {ALL_DEPARTMENTS.map(dept => (
-                                          <div key={`visible-${dept}`} className="flex items-center gap-3">
-                                            <input
-                                              type="checkbox"
-                                              id={`dept-visible-${dept}`}
-                                              checked={targetDepartments.includes(dept)}
-                                              onChange={(e) => {
-                                                if (e.target.checked) {
-                                                  setTargetDepartments([...targetDepartments, dept]);
-                                                } else {
-                                                  setTargetDepartments(targetDepartments.filter(d => d !== dept));
-                                                }
-                                              }}
-                                              className="w-4 h-4 text-primary focus:ring-primary border-gray-300 rounded"
-                                            />
-                                            <label htmlFor={`dept-visible-${dept}`} className="text-sm text-gray-700">
-                                              {dept}
-                                            </label>
+                                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-4 max-h-80 overflow-y-auto pr-2">
+                                        {departmentTree.map((root) => (
+                                          <div
+                                            key={`department-group-${root.id}`}
+                                            className="min-w-0 space-y-1 rounded-lg border border-blue-100 bg-white/30 p-2"
+                                          >
+                                            {renderDepartmentNode(root)}
                                           </div>
                                         ))}
                                       </div>

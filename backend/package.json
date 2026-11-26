@@ -19,7 +19,8 @@
     "test:reaction": "jest src/tests/reaction.test.ts",
     "create-notification-table": "ts-node --transpile-only src/scripts/createNotificationTable.ts",
     "create-reaction-tables": "ts-node --transpile-only src/scripts/createReactionTables.ts",
-    "sync-site-analysis-report-table": "ts-node --transpile-only src/scripts/syncSiteAnalysisReportTable.ts"
+    "sync-site-analysis-report-table": "ts-node --transpile-only src/scripts/syncSiteAnalysisReportTable.ts",
+    "retry-ks-delete": "ts-node --transpile-only src/scripts/retryKsDeletedDocuments.ts"
   },
   "keywords": [
     "smarttrain",

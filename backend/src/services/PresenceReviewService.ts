@@ -1,6 +1,7 @@
 import axios from 'axios';
 import fs from 'fs';
 import path from 'path';
+import { logLLMError } from '../utils/llmError';
 interface PresenceReviewResult {
   presence: 'present' | 'absent' | 'uncertain';
   confidence: number;
@@ -43,35 +44,45 @@ class PresenceReviewService {
 请严格按照以下 JSON 格式输出，不要添加任何其他文字：
 {"presence": "present|absent|uncertain", "confidence": 0.0~1.0, "reasons": ["reason1", "reason2"]}`;
 
-    const response = await axios.post(
-      this.apiUrl,
-      {
-        model: this.model,
-        messages: [
-          {
-            role: 'user',
-            content: [
-              { type: 'text', text: prompt },
-              {
-                type: 'image_url',
-                image_url: {
-                  url: `data:image/jpeg;base64,${base64Image}`,
+    let response;
+    try {
+      response = await axios.post(
+        this.apiUrl,
+        {
+          model: this.model,
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: prompt },
+                {
+                  type: 'image_url',
+                  image_url: {
+                    url: `data:image/jpeg;base64,${base64Image}`,
+                  },
                 },
-              },
-            ],
-          },
-        ],
-        max_tokens: 512,
-        temperature: 0.1,
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${this.apiKey}`,
-          'Content-Type': 'application/json',
+              ],
+            },
+          ],
+          max_tokens: 512,
+          temperature: 0.1,
         },
-        timeout: 8000,
-      }
-    );
+        {
+          headers: {
+            Authorization: `Bearer ${this.apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          timeout: 8000,
+        }
+      );
+    } catch (error: any) {
+      const detail = logLLMError('[PresenceReviewService] 视觉模型调用失败', error, {
+        model: this.model,
+      });
+      const wrapped: any = new Error(detail);
+      wrapped.code = error.code || (error.response ? `HTTP_${error.response.status}` : 'LLM_REQUEST_ERROR');
+      throw wrapped;
+    }
 
     const content = response.data?.choices?.[0]?.message?.content;
     if (!content) {

@@ -63,7 +63,7 @@ const storage = multer.diskStorage({
 // File filter for allowed types
 const fileFilter = (req: any, file: Express.Multer.File, cb: multer.FileFilterCallback) => {
   // Allowed file types
-  const allowedTypes = /jpeg|jpg|png|gif|pdf|doc|docx|mp4|avi|mov|wmv/;
+  const allowedTypes = /jpeg|jpg|png|gif|webp|pdf|doc|docx|mp4|avi|mov|wmv/;
   const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
   const mimetype = allowedTypes.test(file.mimetype);
 

@@ -241,7 +241,7 @@ export class ExamAnalysisReportController {
       const reportTitle = report.title;
       const reportTypeLabel = report.reportType === 'single' ? '单门考试纵向分析' : '多门考试横向分析';
       const generatedTime = report.generatedAt ? new Date(report.generatedAt).toLocaleString('zh-CN') : '-';
-      const aiModel = report.aiModel || 'qwen-plus';
+      const aiModel = report.aiModel || 'DeepSeek-V4.1-Flash';
 
       // Markdown格式下载
       // 记录下载日志

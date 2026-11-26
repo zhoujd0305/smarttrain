@@ -18,6 +18,19 @@ import notificationService from '../services/NotificationService';
 import knowledgeStackService from '../services/KnowledgeStackService';
 import fileMigrationService from '../services/fileMigrationService';
 import CourseImageService from '../services/CourseImageService';
+
+/**
+ * 课程在响应中附带的文件只应包含「未删除」的记录。
+ * 删除文件时只会把 files.status 置为 deleted，courseId 仍保留用于审计，
+ * 因此所有返回给前端的 include 都必须显式过滤，否则已删除的文件会继续显示。
+ * required: false 保证没有文件的课程不会被 INNER JOIN 过滤掉。
+ */
+const activeFilesInclude = {
+  model: File,
+  as: 'files',
+  where: { status: 'active' },
+  required: false,
+};
 import pointService from '../services/PointService';
 import { generateAvatarUrl } from '../utils/nameProcessor';
 import fs from 'fs';
@@ -26,6 +39,7 @@ import { logDataModification } from '../utils/systemLog';
 import * as XLSX from 'xlsx';
 import { checkKSSync } from '../services/ksCheckService';
 import { fixKSSync } from '../services/ksFixService';
+import { recalculateTagUsageCounts } from '../services/TagUsageService';
 
 interface AuthRequest extends Request {
   user?: any;
@@ -54,15 +68,22 @@ export class CourseController {
         });
       }
       
-      // Create KnowledgeStack subfolder with course title first
-      // to avoid creating a course record with an invalid ksFolderId
-      console.log(`Creating KnowledgeStack folder for course: ${courseData.title}`);
-      const finalKsFolderId = await knowledgeStackService.createSubfolder(courseData.title);
-      console.log(`KnowledgeStack folder creation result: ${finalKsFolderId}`);
+      // 课程标题去除首尾空白：KS 创建文件夹时会自动 trim，标题和文件夹名
+      // 必须保持一致，否则后续按名称查找会失败。
+      if (typeof courseData.title === 'string') {
+        courseData.title = courseData.title.trim();
+      }
 
-      // 如果创建文件夹失败，返回错误
+      // 1. 先搜索 KS 中是否已有同名文件夹，避免重复创建
+      console.log(`Searching for existing KnowledgeStack folder for course: ${courseData.title}`);
+      let finalKsFolderId: string | null = await knowledgeStackService.findOrCreateCourseFolder(
+        courseData.title
+      );
+      console.log(`KnowledgeStack folder result for "${courseData.title}": ${finalKsFolderId}`);
+
+      // 如果无法获取有效的文件夹ID，返回错误
       if (!finalKsFolderId) {
-        console.error(`Failed to create KnowledgeStack folder for course: ${courseData.title}`);
+        console.error(`Failed to get or create KnowledgeStack folder for course: ${courseData.title}`);
         return res.status(500).json({
           message: '课程创建失败：无法在知识库中创建课程文件夹，请稍后重试或联系管理员'
         });
@@ -217,7 +238,7 @@ export class CourseController {
       
       // Include files in response
       const createdCourse = await Course.findByPk(course.id, {
-        include: [{ model: File, as: 'files' }]
+        include: [activeFilesInclude]
       });
       
       // Send notification to all users about new course using NotificationService
@@ -310,7 +331,7 @@ export class CourseController {
       const courses = await Course.findAll({
         where: whereClause,
         include: [
-          { model: File, as: 'files' },
+          activeFilesInclude,
           {
             model: Tag,
             as: 'tags',
@@ -357,9 +378,9 @@ export class CourseController {
     try {
       const course = await Course.findByPk(req.params.id, {
         include: [
-          { model: File, as: 'files' },
-          { 
-            model: Tag, 
+          activeFilesInclude,
+          {
+            model: Tag,
             as: 'tags',
             through: { attributes: [] }
           }
@@ -454,7 +475,7 @@ export class CourseController {
       
       // Get course details
       const course = await Course.findByPk(id, {
-        include: [{ model: File, as: 'files' }]
+        include: [activeFilesInclude]
       });
       
       if (!course) {
@@ -1305,7 +1326,7 @@ export class CourseController {
         include: [{
           model: Course,
           as: 'course',
-          include: [{ model: File, as: 'files' }]
+          include: [activeFilesInclude]
         }],
         order: [['last_play_time', 'DESC']]
       });
@@ -1324,6 +1345,11 @@ export class CourseController {
   async updateCourse(req: AuthRequest, res: Response) {
     try {
       const { fileIds, isDownloadable, ...courseData } = req.body;
+
+      // Keep the course title and the KS folder name in sync: KS trims names.
+      if (typeof courseData.title === 'string') {
+        courseData.title = courseData.title.trim();
+      }
 
       // Get the original course before update to check status change
       const originalCourse = await Course.findByPk(req.params.id);
@@ -1366,50 +1392,68 @@ export class CourseController {
           return res.status(404).json({ message: 'Course not found' });
         }
 
-        // 优化：优先使用课程已有的KS文件夹ID，避免重复创建
-        let finalKsFolderId: string | null = course.ksFolderId;
+        // 1. 确定课程对应的 KS 文件夹
+        //    - 先按（trim 后的）课程名查找，可自动修复历史标题带尾随空格的数据；
+        //    - 没有同名文件夹时复用数据库中已有的 ksFolderId；
+        //    - 只有都拿不到时才创建新文件夹。
+        const effectiveTitle = (course!.title || '').trim();
+        const trainingCoursePathPartId = knowledgeStackService.getTrainingCoursePathPartId();
 
-        // 验证已有KS文件夹ID是否仍然有效（防止脏数据导致无法创建新文件夹）
-        if (finalKsFolderId) {
+        let finalKsFolderId: string | null =
+          course!.ksFolderId && course!.ksFolderId !== trainingCoursePathPartId
+            ? course!.ksFolderId
+            : null;
+
+        console.log(`Searching for existing KnowledgeStack folder for course: ${effectiveTitle}`);
+        const folderByName = await knowledgeStackService.findFolderByName(
+          effectiveTitle,
+          trainingCoursePathPartId
+        );
+
+        if (folderByName?.path_part_id) {
+          finalKsFolderId = folderByName.path_part_id;
+          console.log(`Found existing folder for course "${effectiveTitle}": ${finalKsFolderId}`);
+        } else if (finalKsFolderId) {
           const isValid = await knowledgeStackService.folderExists(finalKsFolderId);
           if (!isValid) {
-            console.log(`Existing KS folder ID ${finalKsFolderId} is invalid, will create new folder`);
+            console.log(`Existing KS folder ID ${finalKsFolderId} is invalid, will resolve/create again`);
             finalKsFolderId = null;
           }
         }
 
-        // 只有在课程没有有效的KS文件夹ID时，才创建新的文件夹
         if (!finalKsFolderId) {
-          console.log(`Course has no existing KS folder, creating new folder for course: ${course.title}`);
-          finalKsFolderId = await knowledgeStackService.createSubfolder(course.title);
-          console.log(`KnowledgeStack folder creation result: ${finalKsFolderId}`);
+          console.log(`Course has no valid KS folder, resolving/creating one for: ${effectiveTitle}`);
+          finalKsFolderId = await knowledgeStackService.findOrCreateCourseFolder(
+            effectiveTitle,
+            trainingCoursePathPartId
+          );
+          console.log(`KnowledgeStack folder result: ${finalKsFolderId}`);
+        }
 
-          // 更新课程的ksFolderId
-          if (finalKsFolderId) {
-            course.ksFolderId = finalKsFolderId;
-            await course.save();
-            // Refresh course object
-            course = await Course.findByPk(req.params.id);
-          }
-        } else {
-          console.log(`Using existing KS folder ID for course: ${finalKsFolderId}`);
+        if (finalKsFolderId && course!.ksFolderId !== finalKsFolderId) {
+          console.log(`Updating course ksFolderId from ${course!.ksFolderId} to ${finalKsFolderId}`);
+          course!.ksFolderId = finalKsFolderId;
+          await course!.save();
+          course = await Course.findByPk(req.params.id);
+        }
 
-          // 如果课程标题发生变化，同步更新KS文件夹名称
-          if (courseData.title && courseData.title !== originalCourse.title) {
-            console.log(`Course title changed from "${originalCourse.title}" to "${courseData.title}", updating KS folder name...`);
-            const updateResult = await knowledgeStackService.updateFolderName(finalKsFolderId, courseData.title);
-            if (updateResult) {
-              console.log(`Successfully updated KS folder name to: ${courseData.title}`);
-            } else {
-              console.error(`Failed to update KS folder name for folder: ${finalKsFolderId}`);
-            }
+        // 如果课程标题发生变化，同步更新KS文件夹名称
+        if (finalKsFolderId && effectiveTitle !== (originalCourse.title || '').trim()) {
+          console.log(`Course title changed from "${originalCourse.title}" to "${effectiveTitle}", updating KS folder name...`);
+          const updateResult = await knowledgeStackService.updateFolderName(finalKsFolderId, effectiveTitle);
+          if (updateResult) {
+            console.log(`Successfully updated KS folder name to: ${effectiveTitle}`);
+          } else {
+            console.error(`Failed to update KS folder name for folder: ${finalKsFolderId}`);
           }
         }
 
         let filesToProcess: any[] = [];
 
-        // If fileIds are provided, update file associations first
-        if (fileIds && Array.isArray(fileIds) && fileIds.length > 0) {
+        // fileIds 显式传入时（包括空数组）重建文件关联：
+        // 删除课程的最后一个资源后前端会传 []，此时必须解除所有关联，
+        // 否则已删除的文件仍会挂在课程下（旧逻辑在这种情况下直接跳过）。
+        if (Array.isArray(fileIds)) {
           // Limit to 10 files as requested
           const limitedFileIds = fileIds.slice(0, 10);
 
@@ -1509,7 +1553,7 @@ export class CourseController {
         }
         
         const updatedCourse = await Course.findByPk(req.params.id, {
-          include: [{ model: File, as: 'files' }]
+          include: [activeFilesInclude]
         });
 
         if (updatedCourse) {
@@ -1578,6 +1622,8 @@ export class CourseController {
       }
 
       const oldValue = course.toJSON();
+
+      let deletedCourseSnapshot: Course | null = null;
 
       // Use transaction to ensure data integrity
       await sequelize.transaction(async (transaction) => {
@@ -1650,81 +1696,49 @@ export class CourseController {
         console.log('Deleted communication posts associated with course');
         
         // Step 9: Get course details with all associated files
-        const course = await Course.findByPk(courseId, {
+        const courseForDeletion = await Course.findByPk(courseId, {
           include: [{ model: File, as: 'files' }],
           transaction
         });
-        
-        // Step 10: Delete course
+
+        if (!courseForDeletion) {
+          return;
+        }
+
+        // Step 10: Delete course tag associations and recalculate tag usage counts
+        await deleteCourseTagAssociations(courseId, transaction);
+
+        // Step 11: Delete course
         const deleted = await Course.destroy({
           where: { id: courseId },
           transaction
         });
 
-        if (deleted && course) {
-          // Step 11: Delete all associated KnowledgeStack documents
-          let documentDeletionErrors: string[] = [];
-          if (course.files && course.files.length > 0) {
-            for (const file of course.files) {
-              if (file.ksDocumentId) {
-                const deleteResult = await knowledgeStackService.deleteDocument(file.ksDocumentId);
-                if (deleteResult) {
-                  console.log(`Deleted KnowledgeStack document: ${file.ksDocumentId}`);
-                } else {
-                  documentDeletionErrors.push(`Failed to delete document: ${file.ksDocumentId}`);
-                  console.error(`Failed to delete KnowledgeStack document: ${file.ksDocumentId}`);
-                }
-              }
-            }
-          }
-          
-          // Step 12: Delete KnowledgeStack subfolder if it exists
-          let folderDeletionError: string | null = null;
-          if (course.ksFolderId) {
-            // Delete the folder and all its contents
-            console.log(`Attempting to delete KnowledgeStack subfolder: ${course.ksFolderId}`);
-            const deleteResult = await knowledgeStackService.deleteFolder(course.ksFolderId);
-            console.log(`Delete folder result: ${deleteResult} for folder ${course.ksFolderId}`);
-            if (deleteResult) {
-              console.log(`Deleted KnowledgeStack subfolder: ${course.ksFolderId}`);
-            } else {
-              folderDeletionError = `Failed to delete folder: ${course.ksFolderId}`;
-              console.error(folderDeletionError);
-            }
-          } else {
-            console.log(`Course ${courseId} has no ksFolderId, skipping folder deletion`);
-          }
-          
-          await logDataModification(
-            req,
-            'COURSE_DELETE',
-            'COURSE',
-            courseId,
-            oldValue.title,
-            {
-              oldValue,
-            }
-          );
-
-          // Check if there were any errors during KS operations
-          if (documentDeletionErrors.length > 0 || folderDeletionError) {
-            const errors = [...documentDeletionErrors];
-            if (folderDeletionError) errors.push(folderDeletionError);
-
-            // Course was deleted from DB, but KS resources may not be fully cleaned up
-            res.status(200).json({
-              message: 'Course deleted from database, but there were issues cleaning up associated KnowledgeStack resources',
-              warnings: errors
-            });
-          } else {
-            res.status(200).json({ message: 'Course deleted successfully, including all associated KnowledgeStack resources' });
-          }
-        } else if (deleted) {
-          res.status(200).json({ message: 'Course deleted successfully' });
-        } else {
-          res.status(404).json({ message: 'Course not found' });
+        if (deleted) {
+          deletedCourseSnapshot = courseForDeletion;
         }
       });
+
+      if (!deletedCourseSnapshot) {
+        return res.status(404).json({ message: 'Course not found' });
+      }
+
+      // KnowledgeStack cleanup is slow external I/O. Run it after the database
+      // transaction commits so deleting a course never blocks on KS availability.
+      scheduleKnowledgeStackCleanup(deletedCourseSnapshot);
+
+      await logDataModification(
+        req,
+        'COURSE_DELETE',
+        'COURSE',
+        courseId,
+        oldValue.title,
+        {
+          oldValue,
+        }
+      );
+
+      res.status(200).json({ message: '课程删除成功，知识库资源正在后台清理' });
     } catch (error: any) {
       console.error('Failed to delete course:', error);
       res.status(500).json({ message: 'Failed to delete course', error: error.message });
@@ -1778,6 +1792,8 @@ export class CourseController {
             continue;
           }
           
+          let courseForCleanup: Course | null = null;
+
           // Use transaction for each course deletion to ensure data integrity
           await sequelize.transaction(async (transaction) => {
             // Step 1: Get all exams associated with the course
@@ -1853,66 +1869,27 @@ export class CourseController {
               include: [{ model: File, as: 'files' }],
               transaction
             });
-            
-            // Step 10: Delete course
+
+            if (!course) {
+              deletionResults.push({
+                courseId: courseId,
+                status: 'failed',
+                message: 'Course not found'
+              });
+              return;
+            }
+
+            // Step 10: Delete course tag associations and recalculate usage counts
+            await deleteCourseTagAssociations(courseId as string, transaction);
+
+            // Step 11: Delete course
             const deleted = await Course.destroy({
               where: { id: courseId },
               transaction
             });
 
-            if (deleted && course) {
-              // Step 11: Delete all associated KnowledgeStack documents
-              let documentDeletionErrors: string[] = [];
-              if (course.files && course.files.length > 0) {
-                for (const file of course.files) {
-                  if (file.ksDocumentId) {
-                    const deleteResult = await knowledgeStackService.deleteDocument(file.ksDocumentId);
-                    if (deleteResult) {
-                      console.log(`Deleted KnowledgeStack document: ${file.ksDocumentId} for course ${courseId}`);
-                    } else {
-                      documentDeletionErrors.push(`Failed to delete document: ${file.ksDocumentId}`);
-                      console.error(`Failed to delete KnowledgeStack document: ${file.ksDocumentId} for course ${courseId}`);
-                    }
-                  }
-                }
-              }
-              
-              // Step 12: Delete KnowledgeStack subfolder if it exists
-              let folderDeletionError: string | null = null;
-              if (course.ksFolderId) {
-                // Delete the folder and all its contents
-                console.log(`Attempting to delete KnowledgeStack subfolder: ${course.ksFolderId} for course ${courseId}`);
-                const deleteResult = await knowledgeStackService.deleteFolder(course.ksFolderId);
-                console.log(`Delete folder result: ${deleteResult} for folder ${course.ksFolderId} and course ${courseId}`);
-                if (deleteResult) {
-                  console.log(`Deleted KnowledgeStack subfolder: ${course.ksFolderId} for course ${courseId}`);
-                } else {
-                  folderDeletionError = `Failed to delete folder: ${course.ksFolderId}`;
-                  console.error(folderDeletionError);
-                }
-              } else {
-                console.log(`Course ${courseId} has no ksFolderId, skipping folder deletion`);
-              }
-              
-              // Check if there were any errors during KS operations
-              if (documentDeletionErrors.length > 0 || folderDeletionError) {
-                const errors = [...documentDeletionErrors];
-                if (folderDeletionError) errors.push(folderDeletionError);
-                
-                deletionResults.push({
-                  courseId: courseId,
-                  status: 'partial',
-                  message: 'Course deleted from database, but there were issues cleaning up associated KnowledgeStack resources',
-                  warnings: errors
-                });
-              } else {
-                deletionResults.push({
-                  courseId: courseId,
-                  status: 'success',
-                  message: 'Course deleted successfully, including all associated KnowledgeStack resources'
-                });
-              }
-            } else if (deleted) {
+            if (deleted) {
+              courseForCleanup = course;
               deletionResults.push({
                 courseId: courseId,
                 status: 'success',
@@ -1926,6 +1903,10 @@ export class CourseController {
               });
             }
           });
+
+          if (courseForCleanup) {
+            scheduleKnowledgeStackCleanup(courseForCleanup);
+          }
         } catch (error: any) {
           console.error(`Failed to delete course ${courseId}:`, error);
           deletionResults.push({
@@ -2365,7 +2346,13 @@ export class CourseController {
       }
 
       // 调用阿里云百炼API生成图片
-      const apiKey = process.env.ALIYUN_API_KEY || 'sk-64bca1e97413475ead6a116f3298b757';
+      const apiKey = process.env.ALIYUN_API_KEY;
+      if (!apiKey) {
+        res.status(500).json({ success: false, error: '未配置 ALIYUN_API_KEY，无法使用 AI 生成封面' });
+        return;
+      }
+      // 可通过 ALIYUN_IMAGE_MODEL 切换图像模型，默认 qwen-image-max
+      const imageModel = process.env.ALIYUN_IMAGE_MODEL || 'qwen-image-max';
       const apiUrl = 'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation';
 
       const response = await fetch(apiUrl, {
@@ -2375,7 +2362,7 @@ export class CourseController {
           'Authorization': `Bearer ${apiKey}`
         },
         body: JSON.stringify({
-          model: 'qwen-image-max',
+          model: imageModel,
           input: {
             messages: [
               {
@@ -2398,9 +2385,23 @@ export class CourseController {
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        console.error('AI image generation failed:', errorData);
-        res.status(500).json({ success: false, error: 'AI图片生成失败，请稍后重试' });
+        const errorData: any = await response.json().catch(() => ({}));
+        console.error('AI image generation failed:', {
+          status: response.status,
+          statusText: response.statusText,
+          model: imageModel,
+          code: errorData?.code,
+          message: errorData?.message,
+          requestId: errorData?.request_id,
+          data: errorData
+        });
+        // 把 DashScope 的真实原因透出，避免前端只看到“稍后重试”
+        const reason =
+          errorData?.message || errorData?.code || errorData?.output?.message || `HTTP ${response.status}`;
+        res.status(500).json({
+          success: false,
+          error: `AI图片生成失败：${reason}`
+        });
         return;
       }
 
@@ -3038,6 +3039,73 @@ export class CourseController {
       res.status(500).json({ success: false, message: '修复失败', error: error.message });
     }
   }
+}
+
+/**
+ * Remove course-tag associations and recalculate usage counts for every
+ * affected tag. Must run inside the same transaction as the course deletion.
+ *
+ * Kept outside the controller class because Express invokes controller methods
+ * as plain callbacks, so `this` is not the controller instance.
+ */
+async function deleteCourseTagAssociations(courseId: string, transaction: any) {
+  const courseTags = await CourseTag.findAll({
+    where: { courseId },
+    attributes: ['tagId'],
+    transaction
+  });
+
+  const affectedTagIds = [...new Set(courseTags.map(courseTag => courseTag.tagId))];
+
+  await CourseTag.destroy({
+    where: { courseId },
+    transaction
+  });
+
+  await recalculateTagUsageCounts(affectedTagIds, transaction);
+}
+
+/**
+ * Clean up KnowledgeStack resources in the background. Folder deletion on KS
+ * is queued asynchronously and removes its contents, so deleting each document
+ * first is redundant; fall back to per-document deletion only when folder
+ * deletion fails.
+ */
+function scheduleKnowledgeStackCleanup(course: Course) {
+  const folderId = course.ksFolderId;
+  const documentIds = (course.files || [])
+    .map(file => file.ksDocumentId)
+    .filter((documentId): documentId is string => Boolean(documentId));
+
+  if (!folderId && documentIds.length === 0) {
+    return;
+  }
+
+  setImmediate(async () => {
+    try {
+      let folderDeleted = false;
+
+      if (folderId) {
+        folderDeleted = await knowledgeStackService.deleteFolder(folderId);
+        console.log(`[KS cleanup] delete folder ${folderId}: ${folderDeleted ? 'success' : 'failed'}`);
+      }
+
+      if (!folderDeleted && documentIds.length > 0) {
+        const results = await Promise.allSettled(
+          documentIds.map(documentId => knowledgeStackService.deleteDocument(documentId))
+        );
+        const failedCount = results.filter(
+          result => result.status === 'rejected' || (result.status === 'fulfilled' && result.value === false)
+        ).length;
+        console.log(
+          `[KS cleanup] delete documents for course ${course.id}: ` +
+          `${documentIds.length - failedCount}/${documentIds.length} succeeded`
+        );
+      }
+    } catch (error: any) {
+      console.error(`[KS cleanup] failed for course ${course.id}:`, error?.message || error);
+    }
+  });
 }
 
 export default new CourseController();

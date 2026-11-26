@@ -49,7 +49,7 @@ async function syncSiteAnalysisReportTable() {
           end_date TIMESTAMP WITH TIME ZONE NOT NULL,
           report_content TEXT NOT NULL,
           analysis_data JSONB,
-          ai_model VARCHAR(50) DEFAULT 'qwen3.5-plus',
+          ai_model VARCHAR(50) DEFAULT 'DeepSeek-V4.1-Flash',
           ai_response_time INTEGER,
           status VARCHAR(20) NOT NULL DEFAULT 'generating',
           error_message TEXT,

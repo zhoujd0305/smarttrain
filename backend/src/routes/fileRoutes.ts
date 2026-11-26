@@ -33,6 +33,12 @@ router.get('/', authenticateJWT, checkUserFrozen, FileController.getAllFiles);
 // Get file by ID
 router.get('/:id', authenticateJWT, checkUserFrozen, FileController.getFileById);
 
+// 获取文件预览信息（含短时效预览令牌），供前端 iframe 预览
+router.get('/:id/preview-info', authenticateJWT, checkUserFrozen, FileController.getPreviewInfo);
+
+// 内联预览文件，iframe 无法携带 Authorization 头，因此用 ?token= 鉴权
+router.get('/:id/preview', FileController.previewFile);
+
 // Download file with permission check
 router.get('/:id/download', authenticateJWT, checkUserFrozen, FileController.downloadFile);
 

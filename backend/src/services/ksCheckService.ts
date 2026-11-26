@@ -85,8 +85,25 @@ export async function checkKSSync(): Promise<CheckResult> {
     }
 
     // ===== 2. 在KS中搜索同名文件夹 =====
-    const ksFolders = await knowledgeStackService.searchFolderByName(title, 20);
-    const ksFolder = ksFolders.find((item: any) => item.name === title) || null;
+    // 名称比较必须 trim：KS 保存文件夹名时会去掉首尾空白，而历史课程标题
+    // 可能带有尾随空格，严格相等会导致误报“KS无同名文件夹”。
+    const normalizedTitle = (title || '').trim();
+    const trainingCoursePathPartId = knowledgeStackService.getTrainingCoursePathPartId();
+    const ksFolders = await knowledgeStackService.searchFolderByName(normalizedTitle, 50);
+    const sameNameFolders = ksFolders.filter(
+      (item: any) =>
+        item.part_type === 'FOLDER' &&
+        item.path_part_id &&
+        (item.name || '').trim() === normalizedTitle
+    );
+
+    // 课程文件夹应当是培训课程根目录的直接子文件夹；优先选它，避免误把
+    // “课程文件夹/课程文件夹”这种嵌套重复目录当成正确位置。
+    const ksFolder =
+      sameNameFolders.find((item: any) => item.parent_path_part_id === trainingCoursePathPartId) ||
+      sameNameFolders.find((item: any) => item.path_part_id === ksFolderId) ||
+      sameNameFolders[0] ||
+      null;
 
     if (!ksFolder) {
       courseAnomalies.push({
@@ -111,11 +128,13 @@ export async function checkKSSync(): Promise<CheckResult> {
 
     for (const file of courseFiles) {
       const ksDocumentId = file.ksDocumentId;
-      const isMp4 = file.mimetype === 'video/mp4' || file.originalName.toLowerCase().endsWith('.mp4');
+      // 音视频不参与知识库同步，缺失 ksDocumentId 不算异常
+      const isMedia =
+        /^(video|audio)\//i.test(file.mimetype || '') ||
+        /\.(mp4|mov|avi|wmv|flv|webm|mp3|wav|m4a)$/i.test(file.originalName || '');
 
       if (!ksDocumentId) {
-        // mp4 文件缺失 ksDocumentId 不算异常
-        if (isMp4) {
+        if (isMedia) {
           continue;
         }
         fileAnomalies.push({

@@ -5,6 +5,7 @@ import dayjs from 'dayjs';
 import { OA_CONFIG } from '../config/oaConfig';
 import User from '../models/User';
 import Department from '../models/Department';
+import sequelize from '../models';
 import { Op } from 'sequelize';
 import { generateAvatarUrl } from '../utils/nameProcessor';
 
@@ -183,6 +184,136 @@ class OASyncService {
     return userList;
   }
 
+  // 同步OA部门数据到数据库
+  async syncDepartmentsToDatabase(oaDepartmentList: any[]) {
+    console.log('[OA SYNC] 开始同步部门数据到数据库...');
+
+    const transaction = await sequelize.transaction();
+
+    try {
+      const normalizedDepartments = oaDepartmentList
+        .map((department: any) => ({
+          oaId: String(department.id || '').trim(),
+          name: String(department.departmentname || '').trim(),
+          parentOaId: String(department.supdepid || '').trim(),
+        }))
+        .filter((department) => department.oaId && department.name);
+
+      const seenOaIds = new Set<string>();
+      const seenNames = new Set<string>();
+
+      for (const department of normalizedDepartments) {
+        if (seenOaIds.has(department.oaId)) {
+          throw new Error(`OA部门ID重复: ${department.oaId}`);
+        }
+
+        if (seenNames.has(department.name)) {
+          throw new Error(`OA部门名称重复: ${department.name}`);
+        }
+
+        seenOaIds.add(department.oaId);
+        seenNames.add(department.name);
+      }
+
+      const existingDepartments = await Department.findAll({ transaction });
+      const departmentsByOaId = new Map<string, Department>();
+      const departmentsByName = new Map<string, Department>();
+
+      for (const department of existingDepartments) {
+        if (department.oaId) {
+          departmentsByOaId.set(department.oaId, department);
+        }
+        departmentsByName.set(department.name, department);
+      }
+
+      let createdCount = 0;
+      let updatedCount = 0;
+
+      for (const department of normalizedDepartments) {
+        let localDepartment =
+          departmentsByOaId.get(department.oaId) ||
+          departmentsByName.get(department.name);
+
+        if (!localDepartment) {
+          localDepartment = await Department.create(
+            {
+              name: department.name,
+              oaId: department.oaId,
+              parent_id: null,
+              description: null,
+            },
+            { transaction }
+          );
+          createdCount++;
+        } else {
+          const basicChanged =
+            localDepartment.name !== department.name ||
+            localDepartment.oaId !== department.oaId;
+
+          if (basicChanged) {
+            await localDepartment.update(
+              {
+                name: department.name,
+                oaId: department.oaId,
+              },
+              { transaction }
+            );
+            updatedCount++;
+          }
+        }
+
+        departmentsByOaId.set(department.oaId, localDepartment);
+        departmentsByName.set(department.name, localDepartment);
+      }
+
+      for (const department of normalizedDepartments) {
+        const localDepartment = departmentsByOaId.get(department.oaId);
+
+        if (!localDepartment) {
+          throw new Error(`无法找到本地部门: ${department.name}`);
+        }
+
+        let parentId: string | null = null;
+
+        if (department.parentOaId && department.parentOaId !== '0') {
+          const parentDepartment = departmentsByOaId.get(department.parentOaId);
+
+          if (!parentDepartment) {
+            throw new Error(
+              `部门 ${department.name} 的父部门不存在: ${department.parentOaId}`
+            );
+          }
+
+          parentId = parentDepartment.id;
+        }
+
+        if (localDepartment.parent_id !== parentId) {
+          await localDepartment.update(
+            { parent_id: parentId },
+            { transaction }
+          );
+          updatedCount++;
+        }
+      }
+
+      await transaction.commit();
+
+      console.log(
+        `[OA SYNC] 部门同步完成: 新增 ${createdCount} 个，更新 ${updatedCount} 个`
+      );
+
+      return {
+        createdCount,
+        updatedCount,
+        totalProcessed: normalizedDepartments.length,
+      };
+    } catch (error) {
+      await transaction.rollback();
+      console.error('[OA SYNC] 部门同步失败，已回滚:', error);
+      throw error;
+    }
+  }
+
   // 同步用户数据到数据库
   async syncUsersToDatabase(oaUserList: any[], departmentMap: Map<string, string>) {
     console.log('[OA SYNC] 开始同步用户数据到数据库...');
@@ -328,6 +459,13 @@ class OASyncService {
       // 1. 先获取所有部门数据，建立departmentid到departmentname的映射
       console.log('[OA SYNC] 开始获取部门数据...');
       const departmentList = await this.fetchAllOADepartments();
+
+      if (departmentList.length === 0) {
+        throw new Error('OA部门数据为空，已停止本次同步');
+      }
+
+      const departmentSyncResults =
+        await this.syncDepartmentsToDatabase(departmentList);
       
       // 建立部门映射表
       const departmentMap = new Map<string, string>();
@@ -350,7 +488,10 @@ class OASyncService {
       console.log(new Date().toISOString());
       console.log('='.repeat(60));
       
-      return syncResults;
+      return {
+        ...syncResults,
+        departmentSyncResults,
+      };
     } catch (error) {
       console.error('\n' + '='.repeat(60));
       console.error('同步主任务失败:', error);

@@ -8,7 +8,8 @@ export class DepartmentController {
   async getAllDepartments(req: Request, res: Response) {
     try {
       const departments = await Department.findAll({
-        order: [['sort', 'ASC']]
+        where: { isHidden: false },
+        order: [['name', 'ASC']]
       });
       res.status(200).json(departments);
     } catch (error: any) {
@@ -40,8 +41,8 @@ export class DepartmentController {
 
   async createDepartment(req: Request, res: Response) {
     try {
-      const { name, parent_id, sort = 0, description } = req.body;
-      const department = await Department.create({ name, description });
+      const { name, parent_id, description } = req.body;
+      const department = await Department.create({ name, parent_id, description });
 
       await logDataModification(
         req,
@@ -62,12 +63,12 @@ export class DepartmentController {
 
   async updateDepartment(req: Request, res: Response) {
     try {
-      const { name, parent_id, sort } = req.body;
+      const { name, parent_id, description } = req.body;
       const department = await Department.findByPk(req.params.id);
       if (!department) {
         return res.status(404).json({ message: 'Department not found' });
       }
-      await department.update({ name, parent_id, sort });
+      await department.update({ name, parent_id, description });
       res.status(200).json({ message: 'Department updated successfully', department });
     } catch (error: any) {
       // If department table doesn't exist, return 404 instead of error

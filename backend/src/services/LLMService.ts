@@ -1,12 +1,117 @@
 import axios from 'axios';
+import { formatLLMError, logLLMError } from '../utils/llmError';
+
+const SYSTEM_PROMPT = `你是一位专业的企业培训出题专家。你的任务是基于提供的课程文档，生成高质量的培训考试题目。
+
+核心规则（必须逐条遵守）：
+1. 多选题：必须包含4个或更多选项；correctAnswer字段的值必须是选项文本的JSON数组，例如["选项文本1","选项文本2"]
+2. 单选题：必须包含4个选项；correctAnswer字段的值是其中一个选项的完整文本
+3. 判断题：必须包含["正确","错误"]两个选项；correctAnswer字段的值只能是"正确"或"错误"
+4. 单空填空题：text字段中必须包含"____"标记填空位置；options字段为空数组[]；correctAnswer字段的值是填空答案文本
+5. 多空填空题：text字段中必须包含多个"____"标记每个填空位置，有几个空就有几个"____"；options字段为空数组[]；correctAnswer字段的值是所有填空答案的JSON数组，例如["答案1","答案2","答案3"]
+6. 每道题必须包含explanation字段，解析内容不少于30个汉字，必须解释为什么这个答案是正确的
+7. 所有题目内容必须基于提供的课程文档，不能编造文档中没有的信息
+8. 输出必须是合法的JSON格式，只输出JSON对象，不要任何引言、说明文字或markdown代码块标记`;
+
+const MAX_ATTEMPTS = 3;
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 class LLMService {
   private apiKey: string;
   private apiUrl: string;
+  private model: string;
+  private fallbackModel: string;
 
   constructor() {
-    this.apiKey = process.env.ALIYUN_API_KEY || 'sk-64bca1e97413475ead6a116f3298b757';
-    this.apiUrl = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions';
+    this.apiKey = process.env.COREGPU_API_KEY || 'sk-HwTGIbfOBZ7GBIeC0qtiMP3MGTVFBmC6XEEkOXLdjiAltWhD';
+    this.apiUrl = process.env.COREGPU_API_URL || 'https://ai.api.coregpu.cn/v1/chat/completions';
+    this.model = process.env.COREGPU_MODEL || 'DeepSeek-V4.1-Flash';
+    // 可选备用模型：主模型 429/5xx 时自动切换（默认不启用）
+    this.fallbackModel = process.env.COREGPU_FALLBACK_MODEL || '';
+  }
+
+  /**
+   * 构建请求体。Qwen3 系列默认开启思考（reasoning），会生成大量隐藏
+   * reasoning tokens，出题这类结构化任务并不需要，且会显著拖慢速度、
+   * 快速耗尽 TPM 配额。默认关闭，可用 COREGPU_ENABLE_THINKING=true 开启。
+   * 注意：这些参数只对 Qwen3 模型追加，DeepSeek 等其他模型不会携带。
+   */
+  private buildRequestBody(model: string, prompt: string): any {
+    const enableThinking = process.env.COREGPU_ENABLE_THINKING === 'true';
+
+    const body: any = {
+      model,
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: prompt }
+      ],
+      temperature: 0.3,
+      max_tokens: 6000,
+      top_p: 0.95,
+      frequency_penalty: 0,
+      presence_penalty: 0
+    };
+
+    if (!enableThinking) {
+      if (/^Qwen3/i.test(model)) {
+        // 新版网关/vLLM 两种参数名都兼容，同时传可避免不同后端实现的差异
+        body.enable_thinking = false;
+        body.chat_template_kwargs = { enable_thinking: false };
+      } else if (/^DeepSeek/i.test(model)) {
+        // DeepSeek-V4.1 系列默认开启思考，出题要求直接返回 JSON，关闭可避免
+        // reasoning tokens 占用 max_tokens 导致 JSON 被截断
+        body.thinking = { type: 'disabled' };
+      }
+    }
+
+    return body;
+  }
+
+  private isRetryable(error: any): boolean {
+    if (!error.response) {
+      return true; // 网络错误/超时
+    }
+    const status = error.response.status;
+    return status === 429 || status >= 500;
+  }
+
+  private getRetryDelay(error: any, attempt: number): number {
+    const retryAfter = Number(error?.response?.headers?.['retry-after']);
+    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+      return Math.min(retryAfter * 1000, 30000);
+    }
+    // 429 通常与 TPM/QPS 有关，等久一点更容易恢复
+    const base = error?.response?.status === 429 ? 4000 : 1500;
+    return Math.min(base * Math.pow(2, attempt - 1), 20000) + Math.floor(Math.random() * 500);
+  }
+
+  private async requestQuestions(model: string, prompt: string): Promise<string | null> {
+    const response = await axios.post(
+      this.apiUrl,
+      this.buildRequestBody(model, prompt),
+      {
+        headers: {
+          'Authorization': `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json'
+        },
+        timeout: 180000 // 180秒超时（关闭思考后实际远小于此值）
+      }
+    );
+
+    if (!response.data || !response.data.choices || !response.data.choices[0] || !response.data.choices[0].message) {
+      console.error('Invalid API response structure:', JSON.stringify(response.data, null, 2));
+      return null;
+    }
+
+    if (response.data.usage) {
+      console.log(
+        `  Token usage: prompt=${response.data.usage.prompt_tokens}, ` +
+        `completion=${response.data.usage.completion_tokens}, ` +
+        `reasoning=${response.data.usage.completion_tokens_details?.reasoning_tokens ?? 0}`
+      );
+    }
+
+    return response.data.choices[0].message.content;
   }
 
   /**
@@ -15,79 +120,61 @@ class LLMService {
    * @param alreadyExaminedTopics 之前轮次已考察的知识点清单
    * @returns Generated questions
    */
-  async generateQuestions(prompt: string, questionType: string, questionCount: number,alreadyExaminedTopics: string = ""): Promise<any[]> {
-    try {
-      console.log('Calling Alibaba Qwen API for', questionType, 'questions...');
-      console.log('API URL:', this.apiUrl);
-      console.log('API Key present:', this.apiKey ? 'Yes (length: ' + this.apiKey.length + ')' : 'No');
-      
-      const response = await axios.post(
-        this.apiUrl,
-        {
-          model: 'qwen-plus',
-          messages: [
-            {
-              role: 'system',
-              content: `你是一位专业的企业培训出题专家。你的任务是基于提供的课程文档，生成高质量的培训考试题目。
-
-核心规则（必须逐条遵守）：
-1. 多选题：必须包含4个或更多选项；correctAnswer字段的值必须是选项文本的JSON数组，例如["选项文本1","选项文本2"]
-2. 单选题：必须包含4个选项；correctAnswer字段的值必须是其中一个选项的完整文本
-3. 判断题：必须包含["正确","错误"]两个选项；correctAnswer字段的值只能是"正确"或"错误"
-4. 单空填空题：text字段中必须包含"____"标记填空位置；options字段为空数组[]；correctAnswer字段的值是填空答案文本
-5. 多空填空题：text字段中必须包含多个"____"标记每个填空位置，有几个空就有几个"____"；options字段为空数组[]；correctAnswer字段的值是所有填空答案的JSON数组，例如["答案1","答案2","答案3"]
-6. 每道题必须包含explanation字段，解析内容不少于30个汉字，必须解释为什么这个答案是正确的
-7. 所有题目内容必须基于提供的课程文档，不能编造文档中没有的信息
-8. 输出必须是合法的JSON格式，只输出JSON对象，不要任何引言、说明文字或markdown代码块标记`
-            },
-            {
-              role: 'user',
-              content: prompt
-            }
-          ],
-          temperature: 0.3,
-          max_tokens: 6000,
-          top_p: 0.95,
-          frequency_penalty: 0,
-          presence_penalty: 0
-        },
-        {
-          headers: {
-            'Authorization': `Bearer ${this.apiKey}`,
-            'Content-Type': 'application/json'
-          },
-          timeout: 60000 // 60秒超时
-        }
-      );
-
-      // 检查响应结构
-      if (!response.data || !response.data.choices || !response.data.choices[0] || !response.data.choices[0].message) {
-        console.error('Invalid API response structure:', JSON.stringify(response.data, null, 2));
-        return [];
-      }
-
-      const generatedContent = response.data.choices[0].message.content;
-      console.log('Alibaba Qwen API response received, content length:', generatedContent.length);
-      console.log('Response preview:', generatedContent.substring(0, 300));
-      
-      const questions = this.parseGeneratedQuestions(generatedContent, questionType, questionCount);
-      console.log('Parsed', questions.length, 'questions from response');
-      return questions;
-    } catch (error: any) {
-      console.error('Error generating questions with Alibaba Qwen:', error.message);
-      if (error.response) {
-        console.error('API Error Response:', {
-          status: error.response.status,
-          statusText: error.response.statusText,
-          data: error.response.data
-        });
-      } else if (error.request) {
-        console.error('API No Response:', error.request);
-      } else {
-        console.error('API Request Error:', error.message);
-      }
-      return [];
+  async generateQuestions(prompt: string, questionType: string, questionCount: number, alreadyExaminedTopics: string = ""): Promise<any[]> {
+    const models = [this.model];
+    if (this.fallbackModel && this.fallbackModel !== this.model) {
+      models.push(this.fallbackModel);
     }
+
+    console.log('Calling LLM API for', questionType, 'questions...');
+    console.log('API URL:', this.apiUrl);
+    console.log('Model:', this.model, this.fallbackModel ? `(fallback: ${this.fallbackModel})` : '');
+    console.log('API Key present:', this.apiKey ? 'Yes (length: ' + this.apiKey.length + ')' : 'No');
+
+    let lastError: any = null;
+
+    for (const model of models) {
+      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        try {
+          const generatedContent = await this.requestQuestions(model, prompt);
+          if (generatedContent === null) {
+            return [];
+          }
+
+          console.log('LLM API response received, content length:', generatedContent.length);
+          console.log('Response preview:', generatedContent.substring(0, 300));
+
+          const questions = this.parseGeneratedQuestions(generatedContent, questionType, questionCount);
+          console.log('Parsed', questions.length, 'questions from response');
+          return questions;
+        } catch (error: any) {
+          lastError = error;
+          const status = error.response?.status;
+          logLLMError('Error generating questions', error, {
+            model,
+            attempt: `${attempt}/${MAX_ATTEMPTS}`,
+            questionType,
+          });
+
+          const canFallback = models.length > 1 && model !== models[models.length - 1];
+          // 429 通常是 TPM/QPS 限流，重试意义不大，直接切备用模型更快
+          if (!this.isRetryable(error) || attempt === MAX_ATTEMPTS || (status === 429 && canFallback)) {
+            break; // 换下一个模型（如果配置了）
+          }
+
+          const waitMs = this.getRetryDelay(error, attempt);
+          console.log(`  Retrying in ${waitMs}ms...`);
+          await sleep(waitMs);
+        }
+      }
+
+      if (models.length > 1 && model !== models[models.length - 1]) {
+        console.warn(`Primary model ${model} failed, falling back to ${models[models.length - 1]}`);
+      }
+    }
+
+    console.error(`All model attempts failed: ${formatLLMError(lastError)}`);
+    return [];
   }
 
   /**
@@ -285,20 +372,82 @@ class LLMService {
     try {
       // Try to parse as JSON first
       console.log(`Raw cleaned content: ${cleanedContent.substring(0, 500)}...`);
-      const parsed = JSON.parse(cleanedContent);
-      
-      // Handle both formats: {"questions": [...]} and directly [...]
+
+      // More tolerant JSON parsing: some models wrap JSON in prose or return
+      // a bare object instead of {"questions": [...]}.
+      const parseJson = (raw: string): any | null => {
+        try {
+          return JSON.parse(raw);
+        } catch {
+          // fall through
+        }
+        const start = raw.search(/[\[{]/);
+        const end = Math.max(raw.lastIndexOf('}'), raw.lastIndexOf(']'));
+        if (start >= 0 && end > start) {
+          try {
+            return JSON.parse(raw.slice(start, end + 1));
+          } catch {
+            return null;
+          }
+        }
+        return null;
+      };
+
+      // 模型可能返回后端题型标识（single/multiple/judgment/fill/fill_multi），
+      // 统一归一化为前端标识，避免整批题目被过滤。
+      const normalizeQuestionType = (rawType?: string): string => {
+        const t = (rawType || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+        const aliases: Record<string, string> = {
+          single: 'single_choice',
+          singlechoice: 'single_choice',
+          '单选': 'single_choice',
+          '单选题': 'single_choice',
+          multiple: 'multiple_choice',
+          multiplechoice: 'multiple_choice',
+          '多选': 'multiple_choice',
+          '多选题': 'multiple_choice',
+          truefalse: 'true_false',
+          true_or_false: 'true_false',
+          judgment: 'true_false',
+          judgement: 'true_false',
+          '判断': 'true_false',
+          '判断题': 'true_false',
+          fill: 'fill_in_the_blank',
+          fill_in_blank: 'fill_in_the_blank',
+          '填空': 'fill_in_the_blank',
+          '填空题': 'fill_in_the_blank',
+          fill_multi: 'fill_in_the_blank_multi',
+          multi_fill: 'fill_in_the_blank_multi',
+          '多空填空题': 'fill_in_the_blank_multi'
+        };
+        return aliases[t] || rawType || questionType;
+      };
+
+      const parsed = parseJson(cleanedContent);
+      if (parsed === null) {
+        throw new Error('Response is not valid JSON');
+      }
+
+      // Handle {"questions": [...]}, a direct array, a single question object,
+      // or any other object whose only array value holds the questions.
       let questionsArray: any[] = [];
       if (Array.isArray(parsed)) {
-        // Direct array format
         questionsArray = parsed;
-      } else if (parsed.questions && Array.isArray(parsed.questions)) {
-        // Object with questions array format
+      } else if (Array.isArray(parsed.questions)) {
         questionsArray = parsed.questions;
+      } else if (Array.isArray(parsed.data)) {
+        questionsArray = parsed.data;
+      } else if (parsed.text) {
+        questionsArray = [parsed];
+      } else if (parsed && typeof parsed === 'object') {
+        const arrayValue = Object.values(parsed).find(value => Array.isArray(value));
+        if (arrayValue) {
+          questionsArray = arrayValue as any[];
+        }
       }
-      
+
       console.log(`Parsed ${questionsArray.length} questions from response`);
-      
+
       // If no questions found, try to extract questions from text
       if (questionsArray.length === 0) {
         console.warn('No questions array found in response, trying to extract questions from text');
@@ -308,26 +457,23 @@ class LLMService {
           questionsArray = extractedQuestions;
         }
       }
-      
+
       // Filter questions by the requested type, but be more flexible
       const filteredQuestions = questionsArray.filter(q => {
-        const qType = q.type || questionType;
-        return qType === questionType || 
-               (questionType === 'single_choice' && qType === 'single_choice') ||
-               // Also allow questions without type
-               !q.type;
+        const qType = normalizeQuestionType(q.type);
+        return qType === questionType || !q.type;
       });
-      
+
       console.log(`Filtered questions by type ${questionType}: ${filteredQuestions.length} questions`);
-      
+
       // If no questions of the requested type, use all questions
       let finalQuestions = filteredQuestions.length > 0 ? filteredQuestions : questionsArray;
-      
+
       // Process questions to ensure correct format
       let processedQuestions = finalQuestions.map((q, index) => {
         let correctAnswer = q.correctAnswer || '';
         let options = q.options || [];
-        const currentType = q.type || questionType;
+        const currentType = normalizeQuestionType(q.type);
         
         // For all question types, ensure correctAnswer is not empty
         if (!correctAnswer) {

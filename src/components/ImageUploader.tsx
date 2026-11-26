@@ -1,6 +1,6 @@
 import React, { useState, useRef, useCallback } from 'react';
 import imageCompression from 'browser-image-compression';
-import ReactCrop, { makeAspectCrop, Crop, centerCrop, PixelCrop } from 'react-image-crop';
+import ReactCrop, { makeAspectCrop, Crop, centerCrop, PixelCrop, convertToPixelCrop } from 'react-image-crop';
 import 'react-image-crop/dist/ReactCrop.css';
 
 interface ImageUploaderProps {
@@ -47,13 +47,21 @@ const ImageUploader: React.FC<ImageUploaderProps> = ({
 
   // 图片压缩
   const compressImage = async (file: File): Promise<File> => {
+    // 已经在目标大小以内就不压缩，避免无谓等待（也绕开部分浏览器
+    // 中 browser-image-compression 长时间不返回的问题）
+    if (file.size <= maxSizeMB * 1024 * 1024) {
+      return file;
+    }
+
     setIsCompressing(true);
     setCompressionProgress(0);
 
     const options = {
       maxWidthOrHeight: Math.max(maxWidth, maxHeight),
       maxSizeMB: maxSizeMB,
-      useWebWorker: true,
+      // 不用 Web Worker：部分浏览器/内嵌环境中 Worker 会一直挂起，
+      // 表现就是一直停在“图片压缩中”
+      useWebWorker: false,
       fileType: 'image/jpeg',
       initialQuality: 0.85,
       onProgress: (progress: number) => {
@@ -62,13 +70,19 @@ const ImageUploader: React.FC<ImageUploaderProps> = ({
     };
 
     try {
-      const compressedFile = await imageCompression(file, options);
-      setIsCompressing(false);
+      const compressedFile = await Promise.race([
+        imageCompression(file, options),
+        new Promise<File>((_, reject) =>
+          setTimeout(() => reject(new Error('图片压缩超时')), 20000)
+        )
+      ]);
       return compressedFile;
     } catch (error) {
-      console.error('图片压缩失败:', error);
-      setIsCompressing(false);
+      // 压缩失败或超时都回退为原图，后端 sharp 仍会做尺寸/质量处理
+      console.warn('图片压缩失败或超时，改为直接使用原图:', error);
       return file;
+    } finally {
+      setIsCompressing(false);
     }
   };
 
@@ -116,8 +130,8 @@ const ImageUploader: React.FC<ImageUploaderProps> = ({
   }, []);
 
   // 获取裁剪后的图片
-  const getCroppedImg = useCallback(async (): Promise<File | null> => {
-    if (!imgRef.current || !completedCrop) return null;
+  const getCroppedImg = useCallback(async (pixelCrop: PixelCrop): Promise<File | null> => {
+    if (!imgRef.current || !pixelCrop || !pixelCrop.width || !pixelCrop.height) return null;
 
     const image = imgRef.current;
     const canvas = document.createElement('canvas');
@@ -127,19 +141,19 @@ const ImageUploader: React.FC<ImageUploaderProps> = ({
     const scaleX = image.naturalWidth / image.width;
     const scaleY = image.naturalHeight / image.height;
 
-    canvas.width = completedCrop.width;
-    canvas.height = completedCrop.height;
+    canvas.width = pixelCrop.width;
+    canvas.height = pixelCrop.height;
 
     ctx.drawImage(
       image,
-      completedCrop.x * scaleX,
-      completedCrop.y * scaleY,
-      completedCrop.width * scaleX,
-      completedCrop.height * scaleY,
+      pixelCrop.x * scaleX,
+      pixelCrop.y * scaleY,
+      pixelCrop.width * scaleX,
+      pixelCrop.height * scaleY,
       0,
       0,
-      completedCrop.width,
-      completedCrop.height
+      pixelCrop.width,
+      pixelCrop.height
     );
 
     return new Promise((resolve) => {
@@ -152,11 +166,24 @@ const ImageUploader: React.FC<ImageUploaderProps> = ({
         resolve(croppedFile);
       }, 'image/jpeg', 0.9);
     });
-  }, [completedCrop]);
+  }, []);
 
   // 确认裁剪
   const handleCropConfirm = async () => {
-    const croppedFile = await getCroppedImg();
+    // onComplete 只在用户拖动/缩放后触发。如果用户直接点“确认裁剪”，
+    // completedCrop 还是 undefined，需要把初始的百分比裁剪框转换为像素框。
+    const image = imgRef.current;
+    let pixelCrop = completedCrop;
+    if (!pixelCrop && image && crop) {
+      pixelCrop = convertToPixelCrop(crop, image.width, image.height);
+    }
+
+    if (!pixelCrop || !pixelCrop.width || !pixelCrop.height) {
+      alert('请先选择裁剪区域');
+      return;
+    }
+
+    const croppedFile = await getCroppedImg(pixelCrop);
     if (croppedFile) {
       const reader = new FileReader();
       reader.onload = () => {

@@ -27,6 +27,7 @@ export const FRONTEND_TO_BACKEND: Record<string, BackendQuestionType> = {
   single_choice: 'single',
   multiple_choice: 'multiple',
   true_false: 'judgment',
+  fill_in_the_blank: 'fill',
   fill_in_the_blank_single: 'fill',
   fill_in_the_blank_multi: 'fill_multi',
   short_answer: 'essay',

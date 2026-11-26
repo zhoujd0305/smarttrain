@@ -15,7 +15,7 @@ import GlobalTaskLayer from './src/components/GlobalTaskLayer';
 import { Course, Exam, Question, ExamResult } from './types';
 import { useAuth } from './src/context/AuthContext';
 import { useNotification } from './src/context/NotificationContext';
-import { courseApi, examApi, notificationApi, clearRequestCache } from './services/apiService';
+import { courseApi, examApi, notificationApi, tagApi, clearRequestCache } from './services/apiService';
 import { generateAvatarUrl } from './src/utils/nameProcessor';
 
 // Logo Asset
@@ -27,7 +27,7 @@ type Tab = 'video-creation' | 'course-learning' | 'exam-center' | 'communication
 
 const App: React.FC = () => {
   const { user, isAuthenticated, logout } = useAuth();
-  const { hasUnread, unreadCount, fetchUnreadCount } = useNotification();
+  const { hasUnread, unreadCount, fetchUnreadCount, showNotification } = useNotification();
   const [showLogin, setShowLogin] = useState<boolean>(true);
   const [currentTab, setCurrentTab] = useState<Tab>('course-learning');
   const [personalTab, setPersonalTab] = useState<'overview' | 'messages'>('overview');
@@ -236,8 +236,9 @@ const App: React.FC = () => {
       }
       
       // 2. Save Course to backend
+      const isNewCourse = !course.id || course.id.trim() === '';
       let savedCourse;
-      if (course.id && course.id.trim() !== '') {
+      if (!isNewCourse) {
         // Update existing course
         savedCourse = await courseApi.updateCourse(course.id, courseDataToSave);
       } else {
@@ -245,14 +246,33 @@ const App: React.FC = () => {
         const { id, ...courseWithoutId } = courseDataToSave;
         savedCourse = await courseApi.createCourse(courseWithoutId);
       }
-      
+
+      // Some endpoints wrap the course in { message, course }; normalise here.
+      const savedCourseRecord = savedCourse?.id ? savedCourse : (savedCourse?.course || savedCourse);
+      const savedCourseId = savedCourseRecord?.id;
+
+      // The backend course endpoints ignore the `tags` field, so tags must be
+      // persisted separately. Doing it here (instead of on every tag click)
+      // keeps the tag list consistent with the form's save/cancel semantics
+      // and avoids concurrent "delete then re-create" requests.
+      if (savedCourseId && Array.isArray(course.tags)) {
+        const tagIds = [...new Set(course.tags.map(tag => tag.id).filter(Boolean))];
+        try {
+          await tagApi.setCourseTags(savedCourseId, tagIds);
+          clearRequestCache('/tags');
+        } catch (tagError) {
+          console.error('Failed to save course tags:', tagError);
+          showNotification('课程已保存，但标签保存失败，请重新进入编辑设置标签', 'error');
+        }
+      }
+
       // 2. Update Course List in state
       setCourses(prev => {
-        const exists = prev.find(c => c.id === savedCourse.id);
+        const exists = prev.find(c => c.id === savedCourseId);
         if (exists) {
-          return prev.map(c => c.id === savedCourse.id ? savedCourse : c);
+          return prev.map(c => c.id === savedCourseId ? savedCourseRecord : c);
         } else {
-          return [savedCourse, ...prev];
+          return [savedCourseRecord, ...prev];
         }
       });
 
@@ -276,7 +296,7 @@ const App: React.FC = () => {
         // For new exams, ensure courseId is the real one from the saved course
         const examToSave = {
           ...exam,
-          courseId: savedCourse.id // Use the real courseId from the saved course
+          courseId: savedCourseId // Use the real courseId from the saved course
         };
         
         if (exam.id && exam.id.trim() !== '') {
@@ -340,18 +360,20 @@ const App: React.FC = () => {
   // Delete Single Course
   const handleDeleteCourse = async (id: string) => {
     try {
-      // First delete associated exam from backend to avoid foreign key constraint
-      await examApi.deleteExamByCourse(id);
-      
-      // Then delete course from backend
+      // The backend deletes associated exams/questions/results inside the same
+      // transaction, so no pre-delete call is needed here (it only added latency).
       await courseApi.deleteCourse(id);
-      
+
       // Update state
       setCourses(prev => prev.filter(c => c.id !== id));
       setExams(prev => prev.filter(e => e.courseId !== id));
+
+      // Tag usage counts changed on the server.
+      clearRequestCache('/tags');
     } catch (err) {
       console.error('Failed to delete course:', err);
-      setError('Failed to delete course. Please try again.');
+      // Rethrow so AdminCenter can show the failure instead of a false success.
+      throw err;
     }
   };
 
@@ -364,9 +386,11 @@ const App: React.FC = () => {
       // Update state by refetching all courses and exams
       // This ensures the state is in sync with the backend
       await fetchData();
+      clearRequestCache('/tags');
     } catch (err) {
       console.error('Failed to delete courses:', err);
-      setError('Failed to delete courses. Please try again.');
+      // Rethrow so AdminCenter can show the failure instead of a false success.
+      throw err;
     }
   };
 

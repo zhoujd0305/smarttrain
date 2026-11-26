@@ -263,7 +263,11 @@ export const request = async (url: string, options: RequestInit = {}, retries = 
       }
 
       // Create error with response info for frontend handling
-      const error = new Error(errorData.message || `HTTP error! status: ${response.status}`);
+      // 后端错误通常是 { success:false, error }，部分接口是 { message }，
+      // 这里都兼容，避免只显示 "HTTP error! status: 500"。
+      const error = new Error(
+        errorData.message || errorData.error || errorData.detail || `HTTP error! status: ${response.status}`
+      );
       (error as any).response = {
         status: response.status,
         data: errorData
@@ -300,9 +304,10 @@ export const request = async (url: string, options: RequestInit = {}, retries = 
       // Special case: don't extract data from login response to preserve token
       if (url.includes('/login')) {
         extractedData = data;
-      } else if (url.includes('/courses/') && !url.includes('/courses?')) {
-        // For single course endpoints (e.g., /courses/:id), don't extract data.course
-        // The backend returns the course data directly, not wrapped in { course: ... }
+      } else if (method === 'GET' && url.includes('/courses/') && !url.includes('/courses?')) {
+        // GET /courses/:id returns the course object directly (no wrapper).
+        // PUT /courses/:id returns { message, course }, so it must fall through
+        // to the data.course branch below to avoid callers receiving the wrapper.
         extractedData = data;
       } else if (data.course) {
         extractedData = data.course;
@@ -883,6 +888,19 @@ export const fileApi = {
     return request(`/files/${fileId}`, {
       method: 'DELETE'
     });
+  },
+
+  // 获取文件预览信息（返回带短时效令牌的内联预览地址）
+  getPreviewInfo: (fileId: string): Promise<{
+    canPreview: boolean;
+    kind: 'passthrough' | 'convert' | null;
+    contentType?: string;
+    previewUrl?: string;
+    downloadUrl?: string;
+    isDownloadable?: boolean;
+    reason?: string;
+  }> => {
+    return request(`/files/${fileId}/preview-info`);
   },
 
   // 下载文件API - 返回Blob用于前端下载

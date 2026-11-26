@@ -164,10 +164,20 @@ const DocumentSelector: React.FC<DocumentSelectorProps> = ({
         console.log(`文件夹名称: ${folderName}`);
 
         try {
-          const folders = await knowledgeStackService.searchFolderByName(folderName, 5);
+          const normalizedFolderName = folderName.trim();
+          const folders = await knowledgeStackService.searchFolderByName(normalizedFolderName, 5);
           console.log(`搜索结果: ${folders.length} 个文件夹`);
 
-          const targetFolder = folders.find((f: any) => f.name === folderName);
+          // KS 会去掉文件夹名首尾空白，这里必须 trim 后比较；
+          // 优先选择培训课程根目录下的文件夹，避免匹配到嵌套重复目录。
+          const trainingRootId = knowledgeStackService.getTrainingCoursePathPartId();
+          const targetFolder =
+            folders.find(
+              (f: any) =>
+                (f.name || '').trim() === normalizedFolderName &&
+                f.parent_path_part_id === trainingRootId
+            ) ||
+            folders.find((f: any) => (f.name || '').trim() === normalizedFolderName);
 
           if (targetFolder) {
             folderMetadataId = targetFolder.id;

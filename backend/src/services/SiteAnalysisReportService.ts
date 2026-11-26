@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { formatLLMError, logLLMError } from '../utils/llmError';
 import SiteAnalysisReport from '../models/SiteAnalysisReport';
 import User from '../models/User';
 import Course from '../models/Course';
@@ -126,9 +127,9 @@ class SiteAnalysisReportService {
   private retryConfig: RetryConfig;
 
   constructor() {
-    this.apiKey = process.env.ALIYUN_API_KEY || '';
-    this.apiUrl = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions';
-    this.model = 'qwen3.5-plus';
+    this.apiKey = process.env.COREGPU_API_KEY || '';
+    this.apiUrl = process.env.COREGPU_API_URL || 'https://ai.api.coregpu.cn/v1/chat/completions';
+    this.model = process.env.COREGPU_MODEL || 'DeepSeek-V4.1-Flash';
     this.retryConfig = {
       maxRetries: 3,
       initialDelay: 2000,
@@ -486,7 +487,7 @@ class SiteAnalysisReportService {
     // 热门课程TOP5（基于倒计时模式学习时长口径）
     const courseMap = new Map<string, { courseId: string; courseName: string; totalDuration: number; learnerCount: number }>();
     sessions.forEach((s: any) => {
-      const cid = s.courseId;
+      const cid = s.course_id;
       if (!courseMap.has(cid)) {
         courseMap.set(cid, {
           courseId: cid,
@@ -502,10 +503,10 @@ class SiteAnalysisReportService {
     // 计算每个课程的学习人数（去重）
     const courseLearnerMap = new Map<string, Set<string>>();
     sessions.forEach((s: any) => {
-      if (!courseLearnerMap.has(s.courseId)) {
-        courseLearnerMap.set(s.courseId, new Set());
+      if (!courseLearnerMap.has(s.course_id)) {
+        courseLearnerMap.set(s.course_id, new Set());
       }
-      courseLearnerMap.get(s.courseId)!.add(s.userId);
+      courseLearnerMap.get(s.course_id)!.add(s.user_id);
     });
     courseLearnerMap.forEach((learners, cid) => {
       const stat = courseMap.get(cid);
@@ -519,7 +520,7 @@ class SiteAnalysisReportService {
     const departmentLearning: Record<string, { totalDuration: number; learnerCount: number; avgDuration: number }> = {};
     const userSessions = await CourseSession.findAll({
       where: {
-        createdAt: { [Op.between]: [startDate, endDate] },
+        created_at: { [Op.between]: [startDate, endDate] },
       },
       include: [
         {
@@ -535,7 +536,7 @@ class SiteAnalysisReportService {
       ],
     });
 
-    const userIds = [...new Set(userSessions.map((s: any) => s.userId))];
+    const userIds = [...new Set(userSessions.map((s: any) => s.user_id))];
     const users = await User.findAll({
       where: { id: { [Op.in]: userIds } },
       attributes: ['id', 'department'],
@@ -543,7 +544,7 @@ class SiteAnalysisReportService {
     const userMap = new Map(users.map((u) => [u.id, u]));
 
     userSessions.forEach((session: any) => {
-      const user = userMap.get(session.userId);
+      const user = userMap.get(session.user_id);
       const dept = user?.department || '未分配';
       if (!departmentLearning[dept]) {
         departmentLearning[dept] = { totalDuration: 0, learnerCount: 0, avgDuration: 0 };
@@ -555,10 +556,10 @@ class SiteAnalysisReportService {
     for (const dept of Object.keys(departmentLearning)) {
       const deptUserIds = userSessions
         .filter((s: any) => {
-          const user = userMap.get(s.userId);
+          const user = userMap.get(s.user_id);
           return (user?.department || '未分配') === dept;
         })
-        .map((s: any) => s.userId);
+        .map((s: any) => s.user_id);
       const uniqueUsers = [...new Set(deptUserIds)];
       departmentLearning[dept].learnerCount = uniqueUsers.length;
       departmentLearning[dept].avgDuration = uniqueUsers.length > 0
@@ -692,18 +693,18 @@ class SiteAnalysisReportService {
 
     // 周期内开始学习的课程数（user_id + course_id 去重组合）
     const startedCourseRecords = await CourseSession.findAll({
-      attributes: ['userId', 'courseId'],
-      where: { createdAt: { [Op.between]: [startDate, endDate] } },
+      attributes: ['user_id', 'course_id'],
+      where: { created_at: { [Op.between]: [startDate, endDate] } },
       group: ['user_id', 'course_id'],
       raw: true,
     });
     const startedCount = startedCourseRecords.length;
 
-    // 周期内完成课程数（使用 completedAt 字段）
+    // 周期内完成课程数（使用 updated_at 字段）
     const completedCount = await UserCourseRecord.count({
       where: {
-        isFinished: true,
-        updatedAt: { [Op.between]: [startDate, endDate] },
+        is_finished: true,
+        updated_at: { [Op.between]: [startDate, endDate] },
       },
     });
 
@@ -721,7 +722,7 @@ class SiteAnalysisReportService {
     const complianceThreshold = this.getComplianceThreshold(reportType);
     const userDurationMap = new Map<string, number>();
     allSessions.forEach((s: any) => {
-      const uid = s.userId;
+      const uid = s.user_id;
       userDurationMap.set(uid, (userDurationMap.get(uid) || 0) + this.calculateSessionDuration(s));
     });
     const compliantCount = Array.from(userDurationMap.values()).filter((d) => d >= complianceThreshold).length;
@@ -790,15 +791,15 @@ class SiteAnalysisReportService {
           distinct: true,
           col: 'course_id',
           where: {
-            userId: { [Op.in]: deptUsers },
-            createdAt: { [Op.between]: [startDate, endDate] },
+            user_id: { [Op.in]: deptUsers },
+            created_at: { [Op.between]: [startDate, endDate] },
           },
         });
         const deptCompleted = await UserCourseRecord.count({
           where: {
-            userId: { [Op.in]: deptUsers },
-            isFinished: true,
-            completedAt: { [Op.between]: [startDate, endDate] },
+            user_id: { [Op.in]: deptUsers },
+            is_finished: true,
+            updated_at: { [Op.between]: [startDate, endDate] },
           },
         });
         const completionRate = deptStarted > 0 ? deptCompleted / deptStarted : 0;
@@ -816,7 +817,7 @@ class SiteAnalysisReportService {
 
         // 部门人均学习时长（倒计时模式口径）
         const deptSessions = await this.getLearningSessions(startDate, endDate, {
-          userId: { [Op.in]: deptUsers },
+          user_id: { [Op.in]: deptUsers },
         });
         const deptDuration = deptSessions.reduce((sum, s) => sum + this.calculateSessionDuration(s), 0);
         const avgDuration = deptUsers.length > 0 ? deptDuration / deptUsers.length : 0;
@@ -856,7 +857,7 @@ class SiteAnalysisReportService {
     const allSessions = await this.getLearningSessions(startDate, endDate);
     const userDurationMap = new Map<string, number>();
     allSessions.forEach((s: any) => {
-      const uid = s.userId;
+      const uid = s.user_id;
       userDurationMap.set(uid, (userDurationMap.get(uid) || 0) + this.calculateSessionDuration(s));
     });
 
@@ -1213,7 +1214,7 @@ ${comparisonText}
         console.log(`[SiteAnalysisReportService] AI API call attempt ${attempt + 1}/${this.retryConfig.maxRetries + 1}`);
 
         if (!this.apiKey) {
-          throw new Error('ALIYUN_API_KEY is not configured');
+          throw new Error('COREGPU_API_KEY is not configured');
         }
 
         const response = await axios.post(
@@ -1234,13 +1235,19 @@ ${comparisonText}
             max_tokens: 8000,
             top_p: 0.95,
             response_format: { type: 'json_object' },
+            // DeepSeek-V4.1 默认开启思考，报告要求直接输出 JSON，关闭思考避免
+            // reasoning tokens 占用 max_tokens 导致 JSON 被截断
+            ...(this.model.toLowerCase().startsWith('deepseek') &&
+            process.env.COREGPU_ENABLE_THINKING !== 'true'
+              ? { thinking: { type: 'disabled' } }
+              : {}),
           },
           {
             headers: {
               Authorization: `Bearer ${this.apiKey}`,
               'Content-Type': 'application/json',
             },
-            timeout: 120000,
+            timeout: 240000,
           }
         );
 
@@ -1254,11 +1261,10 @@ ${comparisonText}
         lastError = error;
         const isLastAttempt = attempt === this.retryConfig.maxRetries;
 
-        console.error(`[SiteAnalysisReportService] AI API call failed on attempt ${attempt + 1}:`, error.message);
-
-        if (error.response) {
-          console.error('[SiteAnalysisReportService] AI API error response:', JSON.stringify(error.response.data));
-        }
+        logLLMError('[SiteAnalysisReportService] AI API call failed', error, {
+          attempt: `${attempt + 1}/${this.retryConfig.maxRetries + 1}`,
+          model: this.model,
+        });
 
         if (isLastAttempt) {
           break;
@@ -1277,8 +1283,10 @@ ${comparisonText}
       }
     }
 
-    console.error(`[SiteAnalysisReportService] All ${this.retryConfig.maxRetries + 1} attempts failed`);
-    return null;
+    const detail = formatLLMError(lastError);
+    console.error(`[SiteAnalysisReportService] All ${this.retryConfig.maxRetries + 1} attempts failed: ${detail}`);
+    // 把真实原因抛给上层，写入报告的失败信息，避免只显示“AI服务调用失败”
+    throw new Error(`AI服务调用失败: ${detail}`);
   }
 
   /**

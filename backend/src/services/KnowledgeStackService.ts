@@ -12,6 +12,78 @@ const TRAINING_COURSE_PATH_PART_ID = process.env.KS_TRAINING_COURSE_PATH_PART_ID
 class KnowledgeStackService {
   private axiosInstance: any;
 
+  /**
+   * KS trims leading/trailing whitespace when storing folder names, but the
+   * database may contain titles with trailing spaces. Always compare and send
+   * trimmed folder names.
+   */
+  private normalizeFolderName(name: string | null | undefined): string {
+    return (name || '').trim();
+  }
+
+  /**
+   * Pick an exact (trimmed) name match from a folder list. When a parent is
+   * given, prefer the folder that actually lives under that parent so that a
+   * same-name nested duplicate is never adopted by mistake.
+   */
+  private pickExactFolder(items: any[], folderName: string, parentPathPartId?: string): any | null {
+    const normalized = this.normalizeFolderName(folderName);
+    if (!normalized) {
+      return null;
+    }
+
+    const matches = (items || []).filter(
+      (item: any) =>
+        item &&
+        item.part_type === 'FOLDER' &&
+        item.path_part_id &&
+        this.normalizeFolderName(item.name) === normalized
+    );
+
+    if (parentPathPartId) {
+      const inParent = matches.find(item => item.parent_path_part_id === parentPathPartId);
+      if (inParent) {
+        return inParent;
+      }
+    }
+
+    return matches[0] || null;
+  }
+
+  /**
+   * Find a folder by exact (trimmed) name, preferring the given parent.
+   */
+  async findFolderByName(
+    folderName: string,
+    parentPathPartId?: string,
+    limit: number = 50
+  ): Promise<any | null> {
+    const normalized = this.normalizeFolderName(folderName);
+    if (!normalized) {
+      return null;
+    }
+
+    const items = await this.searchFolderByName(normalized, limit);
+    return this.pickExactFolder(items, normalized, parentPathPartId);
+  }
+
+  /**
+   * Find the course folder under the training root, or create it when missing.
+   * Idempotent: calling it repeatedly never creates nested duplicates.
+   */
+  async findOrCreateCourseFolder(
+    folderName: string,
+    parentPathPartId: string = TRAINING_COURSE_PATH_PART_ID
+  ): Promise<string | null> {
+    const existing = await this.findFolderByName(folderName, parentPathPartId);
+    if (existing?.path_part_id) {
+      console.log(`  Reusing existing folder "${this.normalizeFolderName(folderName)}": ${existing.path_part_id}`);
+      return existing.path_part_id;
+    }
+
+    return this.createSubfolder(folderName, parentPathPartId);
+  }
+
   constructor() {
     // Create axios instance with default headers and timeout
     this.axiosInstance = axios.create({
@@ -123,8 +195,15 @@ class KnowledgeStackService {
    * @returns New folder's path_part_id
    */
   async createSubfolder(folderName: string, parentPathPartId: string = TRAINING_COURSE_PATH_PART_ID): Promise<string | null> {
+    const normalizedName = this.normalizeFolderName(folderName);
+
+    if (!normalizedName) {
+      console.error('Cannot create KS folder: folderName is empty after trimming');
+      return null;
+    }
+
     try {
-      console.log(`=== KnowledgeStackService.createSubfolder called with name: ${folderName} ===`);
+      console.log(`=== KnowledgeStackService.createSubfolder called with name: ${normalizedName} ===`);
       console.log(`KnowledgeStack Configuration:`);
       console.log(`  Base URL: ${NEW_KS_BASE_URL}`);
       console.log(`  API Key: ${API_KEY.substring(0, 10)}...`);
@@ -137,7 +216,7 @@ class KnowledgeStackService {
       const response = await this.axiosInstance.post(
         endpoint,
         {
-          name: folderName,
+          name: normalizedName,
           parent_path_part_id: parentPathPartId // 新版使用 path_part_id
         },
         {
@@ -172,33 +251,49 @@ class KnowledgeStackService {
 
         // Handle 409 error: Folder already exists
         if (error.response.status === 409) {
-          console.log('  Folder already exists, trying to get existing folder path_part_id...');
+          console.log('  Folder already exists, resolving existing folder path_part_id...');
           try {
-            // 新版API: 获取父文件夹内容来查找已存在的文件夹
-            const getFoldersEndpoint = `/v1/folders/${parentPathPartId}/contents`;
-            const foldersResponse = await this.axiosInstance.get(getFoldersEndpoint);
+            // Fast path: the search API returns both id and path_part_id and
+            // already trims names, so it is both faster and less fragile than
+            // walking the folder tree.
+            const existingBySearch = await this.findFolderByName(
+              normalizedName,
+              parentPathPartId
+            );
+            if (existingBySearch?.path_part_id) {
+              console.log(`  Found existing folder via search: ${existingBySearch.path_part_id}`);
+              return existingBySearch.path_part_id;
+            }
 
-            let foldersList: any[] = [];
-            if (foldersResponse.data && Array.isArray(foldersResponse.data.items)) {
-              foldersList = foldersResponse.data.items.filter(
-                (item: any) => item.part_type === 'FOLDER'
+            // /v1/folders/{folder_id}/contents requires the internal folder_id,
+            // NOT the path_part_id. Passing path_part_id here returns 404.
+            const parentFolderId = await this.getFolderIdByPathPartId(parentPathPartId);
+
+            if (parentFolderId) {
+              const foldersResponse = await this.axiosInstance.get(
+                `/v1/folders/${parentFolderId}/contents`,
+                { params: { limit: 100 } }
               );
+
+              const foldersList: any[] =
+                foldersResponse.data && Array.isArray(foldersResponse.data.items)
+                  ? foldersResponse.data.items.filter((item: any) => item.part_type === 'FOLDER')
+                  : [];
+
+              console.log(`  Fetched folders in parent directory: ${foldersList.length} folders`);
+
+              const existingFolder = this.pickExactFolder(foldersList, normalizedName);
+              if (existingFolder && existingFolder.path_part_id) {
+                console.log(`  Found existing folder with Path Part ID: ${existingFolder.path_part_id}`);
+                return existingFolder.path_part_id;
+              }
             }
 
-            console.log(`  Fetched folders in parent directory: ${foldersList.length} folders`);
-
-            // Find the folder with matching name
-            const existingFolder = foldersList.find((folder: any) => folder.name === folderName);
-            if (existingFolder && existingFolder.path_part_id) {
-              console.log(`  Found existing folder with Path Part ID: ${existingFolder.path_part_id}`);
-              return existingFolder.path_part_id;
-            } else {
-              console.error(`  Could not find existing folder with name: ${folderName}`);
-              return parentPathPartId; // As fallback, return parent folder path_part_id
-            }
+            console.error(`  Could not find existing folder with name: ${normalizedName}`);
+            return null; // Do NOT return parent folder ID to avoid storing root folder as course folder
           } catch (getFoldersError: any) {
             console.error('  Error fetching existing folders:', getFoldersError.message);
-            return parentPathPartId;
+            return null; // Do NOT return parent folder ID
           }
         }
       }
@@ -344,19 +439,59 @@ class KnowledgeStackService {
   /**
    * Delete document from KnowledgeStack
    * 新版API: 使用 /v1/documents/{document_id}
+   *
+   * 注意：新版 KS 要求调用方先持有该文档的写锁（checkout），否则 DELETE 会返回
+   * 409「A document checkout is required to edit this document.」。
+   * 因此这里先 checkout，删除完成后再释放锁。
+   *
    * @param documentId Document ID to delete
    * @returns Whether deletion was successful
    */
   async deleteDocument(documentId: string): Promise<boolean> {
+    let acquiredCheckout = false;
+
     try {
+      try {
+        await this.axiosInstance.post(`/v1/documents/${documentId}/checkout`);
+        acquiredCheckout = true;
+      } catch (checkoutError: any) {
+        const status = checkoutError?.response?.status;
+        if (status === 409) {
+          // 已被其他用户锁定：OWNER/ADMIN 可以强制夺取
+          console.warn(`KS document ${documentId} is checked out by another user, retrying with force=true`);
+          await this.axiosInstance.post(`/v1/documents/${documentId}/checkout?force=true`);
+          acquiredCheckout = true;
+        } else if (status === 404) {
+          // 文档已不存在，视为删除成功
+          console.log(`KS document ${documentId} not found, treat as already deleted`);
+          return true;
+        } else {
+          console.error(`Failed to acquire checkout for KS document ${documentId}:`, status, JSON.stringify(checkoutError?.response?.data));
+          return false;
+        }
+      }
+
       const response = await this.axiosInstance.delete(
         `/v1/documents/${documentId}`
       );
 
       return response.status >= 200 && response.status < 300;
-    } catch (error) {
-      console.error('Error deleting document from KnowledgeStack:', error);
+    } catch (error: any) {
+      console.error(
+        'Error deleting document from KnowledgeStack:',
+        error?.response?.status,
+        JSON.stringify(error?.response?.data) || error?.message
+      );
       return false;
+    } finally {
+      if (acquiredCheckout) {
+        // 文档进入回收站后释放写锁可能返回 404，忽略即可
+        try {
+          await this.axiosInstance.delete(`/v1/documents/${documentId}/checkout`);
+        } catch {
+          // 释放失败不影响删除结果
+        }
+      }
     }
   }
 
@@ -382,16 +517,18 @@ class KnowledgeStackService {
         try {
           const searchResults = await this.axiosInstance.get('/v1/folders/search', {
             params: {
-              name_like: folderName,
+              name_like: this.normalizeFolderName(folderName),
               part_type: 'FOLDER',
-              limit: 20
+              limit: 50
             }
           });
 
           if (searchResults.data && Array.isArray(searchResults.data.items)) {
-            // 优先查找精确匹配的文件夹
+            // 优先查找精确匹配的文件夹（名称比较时忽略首尾空白）
             const exactMatch = searchResults.data.items.find(
-              (item: any) => item.path_part_id === pathPartId && item.name === folderName
+              (item: any) =>
+                item.path_part_id === pathPartId &&
+                this.normalizeFolderName(item.name) === this.normalizeFolderName(folderName)
             );
 
             if (exactMatch && exactMatch.id) {
@@ -512,14 +649,19 @@ class KnowledgeStackService {
    * @returns 文件夹信息数组
    */
   async searchFolderByName(name: string, limit: number = 10): Promise<any[]> {
+    const normalizedName = this.normalizeFolderName(name);
     try {
       console.log(`=== KnowledgeStackService.searchFolderByName called ===`);
-      console.log(`  Name: ${name}`);
+      console.log(`  Name: ${normalizedName}`);
       console.log(`  Limit: ${limit}`);
+
+      if (!normalizedName) {
+        return [];
+      }
 
       const response = await this.axiosInstance.get('/v1/folders/search', {
         params: {
-          name_like: name,
+          name_like: normalizedName,
           part_type: 'FOLDER',
           limit: limit
         }
@@ -787,10 +929,16 @@ class KnowledgeStackService {
    * @returns Whether update was successful
    */
   async updateFolderName(pathPartId: string, newName: string): Promise<boolean> {
+    const normalizedName = this.normalizeFolderName(newName);
     try {
       console.log(`=== KnowledgeStackService.updateFolderName called ===`);
       console.log(`  Path Part ID: ${pathPartId}`);
-      console.log(`  New Name: ${newName}`);
+      console.log(`  New Name: ${normalizedName}`);
+
+      if (!normalizedName) {
+        console.error('  Cannot rename KS folder to an empty name');
+        return false;
+      }
 
       // Step 1: Get folder_id from path_part_id
       const folderId = await this.getFolderIdByPathPartId(pathPartId);
@@ -806,7 +954,7 @@ class KnowledgeStackService {
       const response = await this.axiosInstance.patch(
         `/v1/folders/${folderId}`,
         {
-          name: newName
+          name: normalizedName
         }
       );
 

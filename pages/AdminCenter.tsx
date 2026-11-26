@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Course, Exam, Question, UserProfile, UserRole, ExamResult, Tag, File as CustomFile } from '../types';
-import { userApi, examApi, courseApi, questionBankApi, pointApi, tagApi, clearRequestCache, exportApi } from '../services/apiService';
+import { userApi, examApi, courseApi, questionBankApi, pointApi, tagApi, clearRequestCache, exportApi, departmentApi, fileApi } from '../services/apiService';
 import { useAuth } from '../src/context/AuthContext';
 import CourseResourceDrawer from '../src/components/CourseResourceDrawer';
 import DocumentSelector from '../src/components/DocumentSelector';
@@ -23,7 +23,6 @@ import KsCheckButton from '../src/components/KsCheckButton';
 // 使用相对路径让请求通过Vite代理，避免HTTPS证书问题
 const API_BASE_URL = '';
 
-const DEPARTMENTS = ['All', '财务部', '场地运营部', '多元化经营部', '副总经理室', '人事行政部', '市场部', '文娱商务活动部', '舞台技术部', '香港', '雅辰-总经理室', '演艺节目部', '业务发展及合约部', '资产管理部', '资产管理部-工程', '总经理室'];
 
 interface AdminCenterProps {
   courses: Course[];
@@ -41,6 +40,28 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
   const [examError, setExamError] = useState<string | null>(null);
   // --- Auth ---
   const { user: currentUser } = useAuth();
+
+  const [availableDepartments, setAvailableDepartments] = useState<string[]>([]);
+
+  const loadAvailableDepartments = async () => {
+    try {
+      const departments = await departmentApi.getAllDepartments();
+      const names = Array.isArray(departments)
+        ? departments
+            .filter((department: any) => department?.name !== 'Default')
+            .map((department: any) => department?.name)
+            .filter((name): name is string => Boolean(name))
+        : [];
+
+      setAvailableDepartments(names);
+    } catch (error: any) {
+      console.warn('加载人员管理部门列表失败:', error);
+    }
+  };
+
+  useEffect(() => {
+    loadAvailableDepartments();
+  }, []);
   
   // --- State ---
   const [activeTab, setActiveTab] = useState<'courses' | 'users' | 'exams' | 'questionBanks' | 'integral' | 'tags' | 'systemLogs' | 'passwordManagement' | 'siteData'>('courses');
@@ -124,6 +145,8 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [deleteMode, setDeleteMode] = useState<'single' | 'bulk'>('single');
   const [courseIdToDelete, setCourseIdToDelete] = useState<string | null>(null);
+  const [isDeletingCourse, setIsDeletingCourse] = useState(false);
+  const deleteInFlightRef = useRef(false);
   
   // State for resource management
   const [resourceMenuOpen, setResourceMenuOpen] = useState<string | null>(null);
@@ -153,6 +176,20 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
   const [userSortOrder, setUserSortOrder] = useState<'asc' | 'desc'>('desc');
   // User Force Refresh Trigger - 用于强制刷新用户列表，确保状态变更后立即更新
   const [userForceRefreshTrigger, setUserForceRefreshTrigger] = useState(0);
+
+  // 部门列表刷新后，重置已失效的筛选值（例如被隐藏的部门）
+  useEffect(() => {
+    if (availableDepartments.length === 0) return;
+    if (filterDept !== 'All' && !availableDepartments.includes(filterDept)) {
+      setFilterDept('All');
+    }
+    if (userFilterDept !== 'All' && !availableDepartments.includes(userFilterDept)) {
+      setUserFilterDept('All');
+    }
+    if (examFilterDept !== 'All' && !availableDepartments.includes(examFilterDept)) {
+      setExamFilterDept('All');
+    }
+  }, [availableDepartments, filterDept, userFilterDept, examFilterDept]);
   // OA Sync State
   const [isSyncing, setIsSyncing] = useState(false);
   const [showSyncResults, setShowSyncResults] = useState(false);
@@ -1304,26 +1341,47 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
   };
 
   const handleConfirmDelete = async () => {
+    // 防止请求进行中重复点击：删除会清理知识库资源，旧实现可能耗时数十秒，
+    // 多次点击会重复发起删除并弹出多个成功提示。
+    if (deleteInFlightRef.current) return;
+
+    const isBulk = deleteMode === 'bulk';
+    const idsToDelete = isBulk
+      ? [...selectedCourseIds]
+      : (courseIdToDelete ? [courseIdToDelete] : []);
+
+    if (idsToDelete.length === 0) {
+      setIsDeleteModalOpen(false);
+      return;
+    }
+
+    deleteInFlightRef.current = true;
+    setIsDeletingCourse(true);
+
     try {
-      if (deleteMode === 'single' && courseIdToDelete) {
-        // Delete single course
-        await onDeleteCourse(courseIdToDelete);
-        alert('课程删除成功');
-      } else if (deleteMode === 'bulk') {
+      if (isBulk) {
         // Delete multiple courses
-        await onDeleteCoursesBulk(selectedCourseIds);
-        alert(`成功删除 ${selectedCourseIds.length} 门课程`);
+        await onDeleteCoursesBulk(idsToDelete);
+        alert(`成功删除 ${idsToDelete.length} 门课程`);
         setSelectedCourseIds([]);
+      } else {
+        // Delete single course
+        await onDeleteCourse(idsToDelete[0]);
+        alert('课程删除成功');
       }
       setIsDeleteModalOpen(false);
     } catch (error: any) {
       console.error('Failed to delete course(s):', error);
       alert(`删除失败: ${error.message || '未知错误'}`);
       setIsDeleteModalOpen(false);
+    } finally {
+      deleteInFlightRef.current = false;
+      setIsDeletingCourse(false);
     }
   };
 
   const handleCancelDelete = () => {
+    if (deleteInFlightRef.current) return;
     setIsDeleteModalOpen(false);
     setCourseIdToDelete(null);
   };
@@ -1558,6 +1616,35 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
     setCurrentPreviewType(type);
     setShowFilePreview(true);
   };
+
+  // 预览弹窗底部下载：有文件ID时走接口（带权限校验），否则退回直链
+  const handlePreviewDownload = async () => {
+    const file = currentPreviewFile;
+    const fallbackName = file?.originalName || 'file';
+    if (file?.id) {
+      try {
+        const { blob, fileName } = await fileApi.downloadFile(file.id, fallbackName);
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.URL.revokeObjectURL(url);
+      } catch (error: any) {
+        console.error('下载失败:', error);
+        alert(error?.message || '下载失败，请稍后重试');
+      }
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = currentPreviewUrl;
+    link.download = fallbackName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
   
   // Simple Video Preview Component
   const SimpleVideoPreview: React.FC<{ src: string; title: string }> = ({ src, title }) => {
@@ -1577,10 +1664,73 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
   };
   
   // Enhanced Document Preview Component
-  const EnhancedDocumentPreview: React.FC<{ src: string; title: string }> = ({ src, title }) => {
+  const EnhancedDocumentPreview: React.FC<{ src: string; title: string; fileId?: string; isDownloadable?: boolean }> = ({ src, title, fileId, isDownloadable }) => {
     const [zoom, setZoom] = useState(100);
-    
-    const handleDownload = () => {
+    const [previewInfo, setPreviewInfo] = useState<{
+      canPreview: boolean;
+      kind: 'passthrough' | 'convert' | null;
+      previewUrl?: string;
+      reason?: string;
+    } | null>(null);
+    const [previewLoading, setPreviewLoading] = useState(false);
+    const [downloading, setDownloading] = useState(false);
+
+    useEffect(() => {
+      let cancelled = false;
+
+      if (!fileId) {
+        setPreviewInfo({ canPreview: !!src, kind: 'passthrough', previewUrl: src });
+        return;
+      }
+
+      setPreviewLoading(true);
+      fileApi.getPreviewInfo(fileId)
+        .then(info => {
+          if (!cancelled) setPreviewInfo(info);
+        })
+        .catch(error => {
+          if (cancelled) return;
+          console.error('获取预览信息失败:', error);
+          // 兜底：预览接口不可用时，PDF/图片仍可直接用原始地址内联展示，
+          // 避免后端接口异常导致所有文档都无法预览。
+          const directlyViewable = /\.(pdf|png|jpe?g|webp|gif|bmp|svg|txt)$/i.test((src || '').split('?')[0]);
+          if (directlyViewable && src) {
+            setPreviewInfo({ canPreview: true, kind: 'passthrough', previewUrl: src });
+          } else {
+            setPreviewInfo({ canPreview: false, kind: null, reason: '获取预览信息失败，请稍后重试' });
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setPreviewLoading(false);
+        });
+
+      return () => {
+        cancelled = true;
+      };
+    }, [fileId, src]);
+
+    const handleDownload = async () => {
+      if (fileId) {
+        try {
+          setDownloading(true);
+          const { blob, fileName } = await fileApi.downloadFile(fileId, title);
+          const url = window.URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = fileName;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          window.URL.revokeObjectURL(url);
+        } catch (error: any) {
+          console.error('下载失败:', error);
+          alert(error?.message || '下载失败，请稍后重试');
+        } finally {
+          setDownloading(false);
+        }
+        return;
+      }
+
       // Create a download link and trigger it
       const link = document.createElement('a');
       link.href = src;
@@ -1589,24 +1739,9 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
       link.click();
       document.body.removeChild(link);
     };
-    
-    // Determine if the document is a PowerPoint or Word file
-    const isOfficeDocument = src.endsWith('.ppt') || src.endsWith('.pptx') || src.endsWith('.docx');
-    
-    // Determine if the URL is a local URL (can't be accessed by external services like Google Docs Viewer)
-    const isLocalUrl = src.startsWith('http://localhost') || src.startsWith('http://127.0.0.1');
-    
-    // Get the appropriate preview URL based on file type and URL accessibility
-    const getPreviewUrl = () => {
-      if (isOfficeDocument && !isLocalUrl) {
-        // Use Google Docs Viewer for Office files only if the URL is publicly accessible
-        return `https://docs.google.com/gview?url=${encodeURIComponent(src)}&embedded=true`;
-      } else {
-        // Use direct URL for PDF files or local Office files
-        return src;
-      }
-    };
-    
+
+    const isOfficeDocument = /\.(ppt|pptx|doc|docx|xls|xlsx)$/i.test(src || title);
+
     return (
       <div className="w-full h-full flex flex-col">
         <h3 className="text-lg font-semibold text-gray-800 mb-4">文档预览: {title}</h3>
@@ -1631,54 +1766,61 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                 <i className="fas fa-search-plus"></i>
               </button>
             </div>
-            <button
-              onClick={handleDownload}
-              className="px-4 py-1.5 rounded-md text-sm font-medium transition-all flex items-center gap-1 text-white"
-              style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}
-              title="下载文件"
-            >
-              <i className="fas fa-download"></i> 下载
-            </button>
+            {isDownloadable !== false && (
+              <button
+                onClick={handleDownload}
+                disabled={downloading}
+                className="px-4 py-1.5 rounded-md text-sm font-medium transition-all flex items-center gap-1 text-white disabled:opacity-60"
+                style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}
+                title="下载文件"
+              >
+                <i className={downloading ? 'fas fa-spinner fa-spin' : 'fas fa-download'}></i> {downloading ? '准备中…' : '下载'}
+              </button>
+            )}
           </div>
         </div>
-        
+
         <div className="flex-1 bg-gray-50 rounded-lg overflow-hidden">
-          {src ? (
-            isOfficeDocument && isLocalUrl ? (
-              // Local Office files can't be previewed directly, show a download prompt
-              <div className="flex flex-col items-center justify-center h-full opacity-80 space-y-6 p-6">
-                <i className={`fas ${src.endsWith('.docx') ? 'fa-file-word' : 'fa-file-powerpoint'} text-6xl ${src.endsWith('.docx') ? 'text-blue-500' : 'text-orange-500'}`}></i>
-                <h3 className="text-xl font-bold text-gray-800">{src.endsWith('.docx') ? 'Word' : 'PowerPoint'} 文件预览</h3>
-                <p className="text-gray-600 text-center max-w-md">
-                  这是一个 {src.endsWith('.docx') ? 'Word' : 'PowerPoint'} 文件，由于浏览器安全限制，无法直接在页面中预览。
-                  您可以点击下方的下载按钮，下载后使用 {src.endsWith('.docx') ? 'Word' : 'PowerPoint'} 软件查看。
-                </p>
-                <button
-                  onClick={handleDownload}
-                  className="px-6 py-3 rounded-lg font-medium shadow-md transition-all flex items-center gap-2 text-white"
-                  style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}
-                >
-                  <i className="fas fa-download"></i>
-                  下载 {src.endsWith('.docx') ? 'Word' : 'PowerPoint'} 文件
-                </button>
-              </div>
-            ) : (
-              <div className="relative w-full h-full overflow-auto">
-                {/* PDF files or publicly accessible PowerPoint files can be previewed in iframe */}
-                <iframe
-                  src={getPreviewUrl()}
-                  title={title}
-                  className="w-full h-full border-none rounded-lg"
-                  style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'top left', minHeight: `${100 * (100 / zoom)}%`, minWidth: `${100 * (100 / zoom)}%` }}
-                  onError={(e) => {
-                    console.error('Document loading error:', e);
-                    // Show error message or fallback content
-                    const iframe = e.target as HTMLIFrameElement;
-                    iframe.contentDocument?.write('<div style="display: flex; align-items: center; justify-content: center; height: 100%; color: red;">文档加载失败，请检查网络连接或文件是否存在</div>');
-                  }}
-                />
-              </div>
-            )
+          {previewLoading ? (
+            <div className="flex flex-col items-center justify-center h-full space-y-4 p-6">
+              <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2" style={{ borderColor: '#c41e3a' }}></div>
+              <p className="text-sm text-gray-500">
+                {isOfficeDocument ? '正在转换文档以便预览，首次打开可能需要十几秒…' : '正在加载文档…'}
+              </p>
+            </div>
+          ) : previewInfo?.canPreview && previewInfo.previewUrl ? (
+            <div className="relative w-full h-full overflow-auto">
+              <iframe
+                src={previewInfo.previewUrl}
+                title={title}
+                className="w-full h-full border-none rounded-lg"
+                style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'top left', minHeight: `${100 * (100 / zoom)}%`, minWidth: `${100 * (100 / zoom)}%` }}
+                onError={(e) => {
+                  console.error('Document loading error:', e);
+                  // Show error message or fallback content
+                  const iframe = e.target as HTMLIFrameElement;
+                  iframe.contentDocument?.write('<div style="display: flex; align-items: center; justify-content: center; height: 100%; color: red;">文档加载失败，请检查网络连接或文件是否存在</div>');
+                }}
+              />
+            </div>
+          ) : src ? (
+            // 不支持在线预览的类型：给出下载入口
+            <div className="flex flex-col items-center justify-center h-full opacity-80 space-y-6 p-6">
+              <i className={`fas ${/\.(doc|docx)$/i.test(src) ? 'fa-file-word text-blue-500' : /\.(xls|xlsx)$/i.test(src) ? 'fa-file-excel text-green-600' : 'fa-file-powerpoint text-orange-500'} text-6xl`}></i>
+              <h3 className="text-xl font-bold text-gray-800">该文件暂不支持在线预览</h3>
+              <p className="text-gray-600 text-center max-w-md">
+                {previewInfo?.reason || '此格式的文件无法直接在页面中预览，您可以下载后查看。'}
+              </p>
+              <button
+                onClick={handleDownload}
+                disabled={downloading}
+                className="px-6 py-3 rounded-lg font-medium shadow-md transition-all flex items-center gap-2 text-white disabled:opacity-60"
+                style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}
+              >
+                <i className={downloading ? 'fas fa-spinner fa-spin' : 'fas fa-download'}></i>
+                {downloading ? '正在准备下载…' : '下载文件'}
+              </button>
+            </div>
           ) : (
             <div className="flex flex-col items-center justify-center h-full opacity-50 space-y-4">
               <i className="fas fa-file-alt text-6xl text-gray-300"></i>
@@ -3012,7 +3154,10 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
       const result = await userApi.syncOAUsers();
       setSyncResults(result.results);
       setShowSyncResults(true);
-      
+
+      // OA 同步可能新增/改名部门，刷新部门下拉选项
+      await loadAvailableDepartments();
+
       // Refresh users list to show updated data
       const usersData = await userApi.getAllUsers(userPage, userLimit, {
         search: userSearch,
@@ -3594,17 +3739,15 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                     </thead>
                     <tbody className="divide-y divide-gray-100">
                       {(() => {
-                        // 格式化时间 - 后端返回UTC时间，需要减去8小时得到北京时间
+                        // 格式化时间 - 只显示日期（北京时间）
                         const formatTime = (dateString: string) => {
                           const date = new Date(dateString);
-                          const beijingTime = new Date(date.getTime() - 8 * 60 * 60 * 1000);
-                          const year = beijingTime.getFullYear();
-                          const month = String(beijingTime.getMonth() + 1).padStart(2, '0');
-                          const day = String(beijingTime.getDate()).padStart(2, '0');
-                          const hour = String(beijingTime.getHours()).padStart(2, '0');
-                          const minute = String(beijingTime.getMinutes()).padStart(2, '0');
-                          const second = String(beijingTime.getSeconds()).padStart(2, '0');
-                          return `${year}/${month}/${day} ${hour}:${minute}:${second}`;
+                          return date.toLocaleDateString('zh-CN', {
+                            timeZone: 'Asia/Shanghai',
+                            year: 'numeric',
+                            month: '2-digit',
+                            day: '2-digit'
+                          }).replace(/\//g, '/');
                         };
                         // 分页逻辑
                         const startIndex = (ordersPage - 1) * ordersPerPage;
@@ -3922,17 +4065,15 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                             </tr>
                           ) : (
                             (() => {
-                              // 格式化时间 - 后端返回UTC时间，需要减去8小时得到北京时间
+                              // 格式化时间 - 只显示日期（北京时间）
                               const formatTime = (dateString: string) => {
                                 const date = new Date(dateString);
-                                const beijingTime = new Date(date.getTime() - 8 * 60 * 60 * 1000);
-                                const year = beijingTime.getFullYear();
-                                const month = String(beijingTime.getMonth() + 1).padStart(2, '0');
-                                const day = String(beijingTime.getDate()).padStart(2, '0');
-                                const hour = String(beijingTime.getHours()).padStart(2, '0');
-                                const minute = String(beijingTime.getMinutes()).padStart(2, '0');
-                                const second = String(beijingTime.getSeconds()).padStart(2, '0');
-                                return `${year}/${month}/${day} ${hour}:${minute}:${second}`;
+                                return date.toLocaleDateString('zh-CN', {
+                                  timeZone: 'Asia/Shanghai',
+                                  year: 'numeric',
+                                  month: '2-digit',
+                                  day: '2-digit'
+                                }).replace(/\//g, '/');
                               };
                               
                               // 计算分页数据
@@ -5148,13 +5289,17 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                      style={{ borderColor: 'rgba(196, 30, 58, 0.1)', backgroundColor: 'white' }}
                    />
                 </div>
-                <select 
+                <select
                   value={filterDept}
                   onChange={(e) => setFilterDept(e.target.value)}
                   className="px-3 py-2 border rounded-md text-sm focus:outline-none"
                   style={{ borderColor: 'rgba(196, 30, 58, 0.1)', backgroundColor: 'white', color: '#5c4033' }}
                 >
-                  {DEPARTMENTS.map(dept => <option key={dept} value={dept}>{dept}</option>)}
+                  {Array.from(new Set([
+                    'All',
+                    ...(filterDept !== 'All' ? [filterDept] : []),
+                    ...availableDepartments
+                  ])).map(dept => <option key={dept} value={dept}>{dept}</option>)}
                 </select>
                 <select 
                   value={filterStatus}
@@ -5571,7 +5716,11 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                         className="px-3 py-2 border rounded-md text-sm focus:outline-none"
                         style={{ borderColor: 'rgba(196, 30, 58, 0.1)', backgroundColor: 'white', color: '#5c4033' }}
                     >
-                        {DEPARTMENTS.map(dept => <option key={dept} value={dept}>{dept}</option>)}
+                        {Array.from(new Set([
+                          'All',
+                          ...(userFilterDept !== 'All' ? [userFilterDept] : []),
+                          ...availableDepartments
+                        ])).map(dept => <option key={dept} value={dept}>{dept}</option>)}
                     </select>
                     
                     <select 
@@ -5971,7 +6120,7 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                 };
                 refreshUsers();
               }}
-              departments={DEPARTMENTS}
+              departments={['All', ...availableDepartments]}
             />
         </div>
       )}
@@ -5987,8 +6136,9 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                       </h3>
                       <button
                           onClick={handleCancelDelete}
-                          className="text-gray-400 hover:text-gray-600 transition-colors"
-                          style={{ cursor: 'pointer' }}
+                          disabled={isDeletingCourse}
+                          className="text-gray-400 hover:text-gray-600 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                          style={{ cursor: isDeletingCourse ? 'not-allowed' : 'pointer' }}
                       >
                           <i className="fas fa-times"></i>
                       </button>
@@ -6028,17 +6178,20 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                   <div className="mt-6 flex justify-end gap-3">
                       <button
                           onClick={handleCancelDelete}
-                          className="px-6 py-2 bg-gray-200 text-gray-700 rounded-md hover:bg-gray-300 transition-colors"
-                          style={{ cursor: 'pointer' }}
+                          disabled={isDeletingCourse}
+                          className="px-6 py-2 bg-gray-200 text-gray-700 rounded-md hover:bg-gray-300 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                          style={{ cursor: isDeletingCourse ? 'not-allowed' : 'pointer' }}
                       >
                           取消
                       </button>
                       <button
                           onClick={handleConfirmDelete}
-                          className="px-6 py-2 bg-red-500 text-white rounded-md hover:bg-red-600 transition-colors"
-                          style={{ cursor: 'pointer' }}
+                          disabled={isDeletingCourse}
+                          className="px-6 py-2 bg-red-500 text-white rounded-md hover:bg-red-600 transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-2"
+                          style={{ cursor: isDeletingCourse ? 'not-allowed' : 'pointer' }}
                       >
-                          确认删除
+                          {isDeletingCourse && <i className="fas fa-spinner fa-spin"></i>}
+                          {isDeletingCourse ? '删除中...' : '确认删除'}
                       </button>
                   </div>
               </div>
@@ -6192,7 +6345,13 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                   onChange={(e) => setExamFilterDept(e.target.value)}
                   className="px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-primary bg-white"
                 >
-                  {DEPARTMENTS.map(dept => <option key={dept} value={dept}>{dept}</option>)}
+                  {Array.from(new Set([
+                    'All',
+                    ...(examFilterDept !== 'All' ? [examFilterDept] : []),
+                    ...availableDepartments
+                  ])).map(dept => (
+                    <option key={dept} value={dept}>{dept}</option>
+                  ))}
                 </select>
                 <select 
                   value={examFilterStatus}
@@ -6791,7 +6950,7 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
             </div>
 
             {/* Modal Footer */}
-            <div className="px-8 py-6 flex justify-end gap-4" style={{ borderTop: '1px solid rgba(196, 30, 58, 0.1)', background: 'rgba(253, 248, 248, 0.5)' }}>
+            <div className="px-8 py-6 flex justify-end gap-4" style={{ position: 'relative', zIndex: 60, borderTop: '1px solid rgba(196, 30, 58, 0.1)', background: 'rgba(253, 248, 248, 0.5)' }}>
               <button
                 onClick={() => setIsModalOpen(false)}
                 className="px-6 py-3 rounded-xl font-medium transition-all hover:-translate-y-0.5"
@@ -7270,7 +7429,10 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                   onFocus={(e) => { e.currentTarget.style.borderColor = '#c41e3a'; e.currentTarget.style.boxShadow = '0 0 0 3px rgba(196, 30, 58, 0.1)'; }}
                   onBlur={(e) => { e.currentTarget.style.borderColor = '#e8d5d5'; e.currentTarget.style.boxShadow = 'none'; }}
                 >
-                  {DEPARTMENTS.filter(d => d !== 'All').map(dept => (
+                  {Array.from(new Set([
+                    ...(editingUser.department ? [editingUser.department] : []),
+                    ...availableDepartments
+                  ])).map(dept => (
                     <option key={dept} value={dept}>{dept}</option>
                   ))}
                 </select>
@@ -10540,22 +10702,23 @@ const AdminCenter: React.FC<AdminCenterProps> = ({ courses, onUpdateCourse, onDe
                   title={currentPreviewFile?.originalName || '视频预览'}
                 />
               ) : (
-                <EnhancedDocumentPreview 
-                  src={currentPreviewUrl} 
+                <EnhancedDocumentPreview
+                  src={currentPreviewUrl}
                   title={currentPreviewFile?.originalName || '文档预览'}
+                  fileId={currentPreviewFile?.id}
+                  isDownloadable={currentPreviewFile?.isDownloadable}
                 />
               )}
             </div>
             <div className="px-6 py-4 border-t border-gray-100 bg-gray-50 flex justify-end gap-3">
-              <a 
-                href={currentPreviewUrl} 
-                download={currentPreviewFile?.originalName || 'file'}
+              <button
+                onClick={handlePreviewDownload}
                 className="px-4 py-2 rounded-md text-sm font-medium transition-all flex items-center gap-2 text-white"
                 style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}
               >
                 <i className="fas fa-download"></i>
                 下载文件
-              </a>
+              </button>
               <button 
                 onClick={() => setShowFilePreview(false)}
                 className="px-4 py-2 bg-white border border-gray-300 rounded-md text-sm font-medium hover:bg-gray-50 transition-colors"

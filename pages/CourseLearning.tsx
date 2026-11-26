@@ -290,12 +290,80 @@ const CustomVideoPlayer: React.FC<{ src: string; poster?: string; title: string;
 };
 
 // --- Simple Document Viewer Component ---
-const DocumentViewer: React.FC<{ src: string; title: string; courseId: string; minStayTime: number; onScrollDepthChange?: (depth: number) => void }> = ({ src, title, courseId, minStayTime, onScrollDepthChange }) => {
+const DocumentViewer: React.FC<{ src: string; title: string; courseId: string; fileId?: string; minStayTime: number; onScrollDepthChange?: (depth: number) => void }> = ({ src, title, courseId, fileId, minStayTime, onScrollDepthChange }) => {
   const contentRef = useRef<HTMLDivElement>(null);
   const isCompletedRef = useRef(false);
   const currentScrollDepthRef = useRef(0);
-  
-  const handleDownload = () => {
+
+  // 预览信息（由后端返回，含短时效令牌）
+  const [previewInfo, setPreviewInfo] = useState<{
+    canPreview: boolean;
+    kind: 'passthrough' | 'convert' | null;
+    previewUrl?: string;
+    reason?: string;
+  } | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    // 没有 fileId 时（历史数据只有 resourceUrl）退化为直接使用原始地址
+    if (!fileId) {
+      setPreviewInfo({ canPreview: !!src, kind: 'passthrough', previewUrl: src });
+      return;
+    }
+
+    setPreviewLoading(true);
+    fileApi.getPreviewInfo(fileId)
+      .then(info => {
+        if (cancelled) return;
+        setPreviewInfo(info);
+      })
+      .catch(error => {
+        if (cancelled) return;
+        console.error('获取预览信息失败:', error);
+        // 兜底：预览接口不可用时，PDF/图片仍可直接用原始地址内联展示，
+        // 避免后端接口异常导致所有文档都无法预览。
+        const directlyViewable = /\.(pdf|png|jpe?g|webp|gif|bmp|svg|txt)$/i.test((src || '').split('?')[0]);
+        if (directlyViewable && src) {
+          setPreviewInfo({ canPreview: true, kind: 'passthrough', previewUrl: src });
+        } else {
+          setPreviewInfo({ canPreview: false, kind: null, reason: '获取预览信息失败，请稍后重试' });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [fileId, src]);
+
+  const handleDownload = async () => {
+    // 通过接口下载，避免直接指向 /uploads 绕过权限校验
+    if (fileId) {
+      try {
+        setDownloading(true);
+        const { blob, fileName } = await fileApi.downloadFile(fileId, title);
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.URL.revokeObjectURL(url);
+      } catch (error: any) {
+        console.error('下载失败:', error);
+        alert(error?.message || '下载失败，请稍后重试');
+      } finally {
+        setDownloading(false);
+      }
+      return;
+    }
+
     // Create a download link and trigger it
     const link = document.createElement('a');
     link.href = src;
@@ -323,23 +391,6 @@ const DocumentViewer: React.FC<{ src: string; title: string; courseId: string; m
     }
   };
 
-  // Determine if the document is a PowerPoint or Word file
-  const isOfficeDocument = src.endsWith('.ppt') || src.endsWith('.pptx') || src.endsWith('.docx');
-  
-  // Determine if the URL is a local URL (can't be accessed by external services like Google Docs Viewer)
-  const isLocalUrl = src.startsWith('http://localhost') || src.startsWith('http://127.0.0.1');
-  
-  // Get the appropriate preview URL based on file type and URL accessibility
-  const getPreviewUrl = () => {
-    if (isOfficeDocument && !isLocalUrl) {
-      // Use Google Docs Viewer for Office files only if the URL is publicly accessible
-      return `https://docs.google.com/gview?url=${encodeURIComponent(src)}&embedded=true`;
-    }
-
-    // Use direct URL for PDF files or local Office files
-    return src;
-  };
-  
   // Block print and save shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -377,6 +428,8 @@ const DocumentViewer: React.FC<{ src: string; title: string; courseId: string; m
     }
   }, []);
 
+  const isOfficeDocument = /\.(ppt|pptx|doc|docx|xls|xlsx)$/i.test(src);
+
   return (
     <div
       className="document-viewer-container w-full aspect-[4/3] bg-gray-100 rounded-xl border border-gray-200 overflow-hidden flex flex-col relative group"
@@ -385,12 +438,14 @@ const DocumentViewer: React.FC<{ src: string; title: string; courseId: string; m
       {/* Document UI */}
       <div className="bg-white border-b border-gray-200 p-3 flex justify-between items-center shadow-sm">
          <div className="text-sm font-bold text-gray-700 truncate">{title}</div>
-         {isCompletedRef.current && (
-           <span className="text-xs bg-green-100 text-green-800 px-2 py-1 rounded-full flex items-center gap-1">
-             <i className="fas fa-check-circle text-green-600"></i>
-             已完成
-           </span>
-         )}
+         <div className="flex items-center gap-2">
+           {isCompletedRef.current && (
+             <span className="text-xs bg-green-100 text-green-800 px-2 py-1 rounded-full flex items-center gap-1">
+               <i className="fas fa-check-circle text-green-600"></i>
+               已完成
+             </span>
+           )}
+         </div>
       </div>
 
       {/* Content Area */}
@@ -400,39 +455,42 @@ const DocumentViewer: React.FC<{ src: string; title: string; courseId: string; m
         onScroll={checkScrollDepth}
         onContextMenu={(e) => e.preventDefault()}
       >
-         {src ? (
-           isOfficeDocument && isLocalUrl ? (
-             // Local Office files can't be previewed directly, show a download prompt
-             <div className="flex flex-col items-center justify-center h-full opacity-80 space-y-6">
-               <i className={`fas ${src.endsWith('.docx') ? 'fa-file-word' : 'fa-file-powerpoint'} text-6xl ${src.endsWith('.docx') ? 'text-blue-500' : 'text-orange-500'}`}></i>
-               <h3 className="text-xl font-bold text-gray-800">{src.endsWith('.docx') ? 'Word' : 'PowerPoint'} 文件预览</h3>
-               <p className="text-gray-600 text-center max-w-md">
-                 这是一个 {src.endsWith('.docx') ? 'Word' : 'PowerPoint'} 文件，由于浏览器安全限制，无法直接在页面中预览。
-                 您可以点击下方的下载按钮，下载后使用 {src.endsWith('.docx') ? 'Word' : 'PowerPoint'} 软件查看。
-               </p>
-               <button
-                 onClick={handleDownload}
-                 className="px-6 py-3 bg-primary hover:bg-blue-600 text-white rounded-lg font-medium shadow-md transition-all flex items-center gap-2"
-               >
-                 <i className="fas fa-download"></i>
-                 下载 {src.endsWith('.docx') ? 'Word' : 'PowerPoint'} 文件
-               </button>
-             </div>
-           ) : (
-            <>
-              {/* PDF files or publicly accessible PowerPoint files can be previewed in iframe */}
-              <iframe
-                src={getPreviewUrl()}
-                title={title}
-                className="w-full h-full border-none rounded-lg document-viewer-iframe"
-                onError={(e) => {
-                  console.error('Document loading error:', e);
-                  const iframe = e.target as HTMLIFrameElement;
-                  iframe.contentDocument?.write('<div style="display: flex; align-items: center; justify-content: center; height: 100%; color: red;">文档加载失败，请检查网络连接或文件是否存在</div>');
-                }}
-              />
-            </>
-          )
+         {previewLoading ? (
+           <div className="flex flex-col items-center justify-center h-full space-y-4">
+             <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2" style={{ borderColor: '#c41e3a' }}></div>
+             <p className="text-sm text-gray-500">
+               {isOfficeDocument ? '正在转换文档以便预览，首次打开可能需要十几秒…' : '正在加载文档…'}
+             </p>
+           </div>
+         ) : previewInfo?.canPreview && previewInfo.previewUrl ? (
+           <iframe
+             src={previewInfo.previewUrl}
+             title={title}
+             className="w-full h-full border-none rounded-lg document-viewer-iframe"
+             onError={(e) => {
+               console.error('Document loading error:', e);
+               const iframe = e.target as HTMLIFrameElement;
+               iframe.contentDocument?.write('<div style="display: flex; align-items: center; justify-content: center; height: 100%; color: red;">文档加载失败，请检查网络连接或文件是否存在</div>');
+             }}
+           />
+         ) : src ? (
+           // 不支持在线预览的类型：给出下载入口
+           <div className="flex flex-col items-center justify-center h-full opacity-80 space-y-6">
+             <i className={`fas ${/\.(doc|docx)$/i.test(src) ? 'fa-file-word text-blue-500' : /\.(xls|xlsx)$/i.test(src) ? 'fa-file-excel text-green-600' : 'fa-file-powerpoint text-orange-500'} text-6xl`}></i>
+             <h3 className="text-xl font-bold text-gray-800">该文件暂不支持在线预览</h3>
+             <p className="text-gray-600 text-center max-w-md">
+               {previewInfo?.reason || '此格式的文件无法直接在页面中预览，您可以下载后查看。'}
+             </p>
+             <button
+               onClick={handleDownload}
+               disabled={downloading}
+               className="px-6 py-3 text-white rounded-lg font-medium shadow-md transition-all flex items-center gap-2 disabled:opacity-60"
+               style={{ background: 'linear-gradient(135deg, #c41e3a 0%, #e85d75 100%)' }}
+             >
+               <i className={downloading ? 'fas fa-spinner fa-spin' : 'fas fa-download'}></i>
+               {downloading ? '正在准备下载…' : '下载文件'}
+             </button>
+           </div>
          ) : (
            <div className="flex flex-col items-center justify-center h-full opacity-50 space-y-4">
                <i className="fas fa-file-alt text-6xl text-gray-300"></i>
@@ -1901,10 +1959,12 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                     let currentResourceUrl = selectedCourse.resourceUrl;
                     let currentResourceType = selectedCourse.type;
                     let currentResourceName = selectedCourse.title;
-                    
+                    let currentResourceId: string | undefined;
+
                     if (selectedCourse.files && selectedCourse.files.length > 0) {
                       currentResource = selectedCourse.files[currentResourceIndex];
                       currentResourceUrl = currentResource?.url;
+                      currentResourceId = currentResource?.id;
                       // 优先根据mimetype判断，其次根据文件名后缀判断
                       const isVideo = currentResource?.mimetype?.includes('video') ||
                                      (currentResource?.originalName &&
@@ -1952,10 +2012,11 @@ const CourseLearning: React.FC<CourseLearningProps> = ({ courses }) => {
                             courseId={selectedCourse.id}
                           />
                         ) : currentResourceType === 'document' ? (
-                           <DocumentViewer 
-                              src={currentResourceUrl || ''} 
-                              title={currentResourceName} 
+                           <DocumentViewer
+                              src={currentResourceUrl || ''}
+                              title={currentResourceName}
                               courseId={selectedCourse.id}
+                              fileId={currentResourceId}
                               minStayTime={selectedCourse.minStayTime || 0}
                               onScrollDepthChange={setScrollDepth}
                            />

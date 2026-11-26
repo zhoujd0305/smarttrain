@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx ts-node *)",
+      "Bash(npx tsc *)",
+      "Bash(PGPASSWORD='qiantan31@666' psql *)",
+      "Bash(pm2 list *)",
+      "Bash(pm2 logs *)",
+      "Bash(export PGPASSWORD='qiantan31@666')",
+      "Bash(psql -h localhost -p 5432 -U postgres -d smarttrain -c ' *)",
+      "Bash(npx vite *)",
+      "Bash(npm run *)",
+      "Bash(pm2 reload *)",
+      "Bash(PGPASSWORD=\"qiantan31@666\" psql *)"
+    ]
+  }
+}

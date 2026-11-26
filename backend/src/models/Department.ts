@@ -4,8 +4,10 @@ import sequelize from './index';
 class Department extends Model {
   public id!: string;
   public name!: string;
+  public description!: string | null;
+  public oaId!: string | null;
+  public isHidden!: boolean;
   public parent_id!: string | null;
-  public sort!: number;
   public readonly createdAt!: Date;
   public readonly updatedAt!: Date;
 }
@@ -21,6 +23,23 @@ Department.init(
       type: DataTypes.STRING(100),
       allowNull: false,
     },
+    description: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    oaId: {
+      type: DataTypes.STRING(100),
+      allowNull: true,
+      unique: true,
+      field: 'oa_id',
+    },
+    isHidden: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      field: 'is_hidden',
+      comment: '是否在部门选择列表中隐藏（不删除数据）',
+    },
     parent_id: {
       type: DataTypes.UUID,
       allowNull: true,
@@ -30,16 +49,12 @@ Department.init(
       },
       onDelete: 'CASCADE',
     },
-    sort: {
-      type: DataTypes.INTEGER,
-      allowNull: false,
-      defaultValue: 0,
-    },
   },
   {
     sequelize,
     tableName: 'departments',
     timestamps: true,
+    underscored: true,
   }
 );
 

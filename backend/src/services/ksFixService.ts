@@ -34,9 +34,24 @@ export async function fixKSSync(): Promise<FixResult> {
   });
 
   // 2. 在KS中搜索每个课程的同名文件夹，修复 ksFolderId
+  const trainingCoursePathPartId = knowledgeStackService.getTrainingCoursePathPartId();
+
   for (const course of courses) {
-    const ksFolders = await knowledgeStackService.searchFolderByName(course.title, 20);
-    const ksFolder = ksFolders.find((item: any) => item.name === course.title) || null;
+    const normalizedTitle = (course.title || '').trim();
+    const ksFolders = await knowledgeStackService.searchFolderByName(normalizedTitle, 50);
+    const sameNameFolders = ksFolders.filter(
+      (item: any) =>
+        item.part_type === 'FOLDER' &&
+        item.path_part_id &&
+        (item.name || '').trim() === normalizedTitle
+    );
+
+    // 课程文件夹应当是培训课程根目录的直接子文件夹，优先选它
+    const ksFolder =
+      sameNameFolders.find((item: any) => item.parent_path_part_id === trainingCoursePathPartId) ||
+      sameNameFolders.find((item: any) => item.path_part_id === course.ksFolderId) ||
+      sameNameFolders[0] ||
+      null;
 
     if (!ksFolder) {
       result.courseFix.failCount++;
@@ -69,7 +84,63 @@ export async function fixKSSync(): Promise<FixResult> {
     order: [['courseId', 'ASC'], ['createdAt', 'ASC']],
   });
 
-  // 4. 修复位置错误的文件：重新上传到正确文件夹
+  // 4. 补传缺失 ksDocumentId 的文件
+  //    这类文件当初因类型不在旧白名单（只允许 PDF/图片）被跳过，
+  //    本地 uploads 里有文件、数据库有记录，但知识库中没有对应文档。
+  for (const file of files) {
+    if (file.ksDocumentId) continue;
+
+    const course = courses.find(c => c.id === file.getDataValue('courseId'));
+    if (!course || !course.ksFolderId) continue;
+
+    // 音视频不自动同步（体积大、上传耗时长）
+    const isMedia =
+      /^(video|audio)\//i.test(file.mimetype || '') ||
+      /\.(mp4|mov|avi|wmv|flv|webm|mp3|wav|m4a)$/i.test(file.originalName || '');
+    if (isMedia) continue;
+
+    const localPath = path.resolve(__dirname, '../../uploads', file.path);
+    if (!fs.existsSync(localPath)) {
+      result.fileReupload.failCount++;
+      result.failedItems.push({
+        fileName: file.originalName,
+        courseTitle: course.title,
+        reason: `本地文件不存在: ${localPath}`,
+      });
+      continue;
+    }
+
+    try {
+      const fileBuffer = fs.readFileSync(localPath);
+      const newDocumentId = await knowledgeStackService.uploadDocument(
+        fileBuffer,
+        file.originalName,
+        course.ksFolderId
+      );
+
+      if (!newDocumentId) {
+        result.fileReupload.failCount++;
+        result.failedItems.push({
+          fileName: file.originalName,
+          courseTitle: course.title,
+          reason: 'KS上传失败',
+        });
+        continue;
+      }
+
+      await file.update({ ksDocumentId: newDocumentId, ksFolderId: course.ksFolderId });
+      result.fileReupload.successCount++;
+    } catch (error: any) {
+      result.fileReupload.failCount++;
+      result.failedItems.push({
+        fileName: file.originalName,
+        courseTitle: course.title,
+        reason: `补传失败: ${error.message}`,
+      });
+    }
+  }
+
+  // 5. 修复位置错误的文件：重新上传到正确文件夹
   for (const file of files) {
     if (!file.ksDocumentId) continue;
 
@@ -117,7 +188,7 @@ export async function fixKSSync(): Promise<FixResult> {
 
     // 更新数据库
     try {
-      await file.update({ ksDocumentId: newDocumentId });
+      await file.update({ ksDocumentId: newDocumentId, ksFolderId: expectedFolderId });
       result.fileReupload.successCount++;
     } catch (error: any) {
       result.fileReupload.failCount++;

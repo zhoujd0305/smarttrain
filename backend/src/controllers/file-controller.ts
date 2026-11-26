@@ -1,13 +1,71 @@
 import { Request, Response } from 'express';
 import File from '../models/File';
 import Course from '../models/Course';
+import User from '../models/User';
 import path from 'path';
 import fs from 'fs';
 import knowledgeStackService from '../services/KnowledgeStackService';
 import { logDataModification } from '../utils/systemLog';
+import { signPreviewToken, verifyPreviewToken } from '../utils/previewToken';
+import { planPreview, convertToPdf } from '../services/OfficeConvertService';
 
 interface AuthRequest extends Request {
   user?: any;
+}
+
+/**
+ * 校验用户对某个课程文件的可访问性
+ * 返回 null 表示允许访问，否则返回应回给前端的错误信息
+ */
+async function checkFileAccess(
+  file: any,
+  user: any
+): Promise<{ status: number; message: string } | null> {
+  if (file.status !== 'active') {
+    return { status: 404, message: 'File is not available' };
+  }
+
+  if (file.courseId) {
+    const course = await Course.findByPk(file.courseId);
+    if (course) {
+      const targetDepts = course.targetDepartments || [];
+      const invisibleDepts = course.invisibleDepartments || [];
+
+      // Admin users can access any course
+      if (user && user.role !== 'ADMIN' && user.role !== 'ENTERPRISE_ADMIN') {
+        if (invisibleDepts.length > 0 && invisibleDepts.includes(user.department)) {
+          return { status: 403, message: 'You do not have permission to access this file' };
+        }
+        if (targetDepts.length > 0 && !targetDepts.includes(user.department) && !targetDepts.includes('通用')) {
+          return { status: 403, message: 'You do not have permission to access this file' };
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * 哪些文件需要同步到知识库（KS）。
+ *
+ * 历史逻辑只放行 PDF 和图片，导致课程里的 PPT/DOC/XLS 等资料只存到了本地
+ * uploads 目录，知识库中却没有对应文档（KS 检查里会显示「缺失ksDocumentId」）。
+ * 新版 KS 支持 PDF / DOCX / XLSX / PPTX / PLAINTEXT / IMAGE / CSV 等类型，
+ * 这里按扩展名 + MIME 放行；音视频体积大、上传耗时长，暂不自动同步。
+ */
+const KS_UPLOAD_EXTENSIONS = new Set([
+  '.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp',
+  '.ppt', '.pptx', '.doc', '.docx', '.xls', '.xlsx', '.csv',
+  '.txt', '.md',
+]);
+
+function shouldUploadToKS(originalName: string, mimetype?: string): boolean {
+  const ext = path.extname(originalName || '').toLowerCase();
+  if (KS_UPLOAD_EXTENSIONS.has(ext)) return true;
+
+  const mime = mimetype || '';
+  return mime === 'application/pdf' || mime.startsWith('image/');
 }
 
 // 文件上传控制器
@@ -59,7 +117,9 @@ const FileController = {
       const { courseId, courseName, parentFolderId = '019ce501-95ac-72af-a7f1-5f5f686e5c51', resourceType, uploadType = 'general' } = req.body;
       
       // UUID正则表达式验证
-      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      // Accept every UUID version: KS folder IDs are UUIDv7 (third group
+      // starts with "7"), which the old v1-5 pattern rejected.
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       
       // 3. 确定存储目录
       let uploadDir: string;
@@ -125,12 +185,24 @@ const FileController = {
           
           // 如果还没有ksFolderId，创建或获取
           if (!ksFolderId && effectiveCourseName) {
-            console.log(`Creating or getting KS subfolder for course: ${effectiveCourseName} in parent folder: ${parentFolderId}`);
-            ksFolderId = await knowledgeStackService.createSubfolder(effectiveCourseName, parentFolderId);
-            console.log(`Successfully got KS subfolder: ${ksFolderId} for course: ${effectiveCourseName}`);
-            
+            const trainingCoursePathPartId = knowledgeStackService.getTrainingCoursePathPartId();
+            const providedParent = typeof parentFolderId === 'string' ? parentFolderId.trim() : '';
+
+            if (providedParent && providedParent !== trainingCoursePathPartId) {
+              // 前端传入的是课程自己的文件夹，直接使用，避免创建嵌套目录
+              ksFolderId = providedParent;
+              console.log(`Using provided course KS folder directly: ${ksFolderId}`);
+            } else {
+              console.log(`Resolving KS subfolder for course: ${effectiveCourseName}`);
+              ksFolderId = await knowledgeStackService.findOrCreateCourseFolder(
+                effectiveCourseName,
+                trainingCoursePathPartId
+              );
+              console.log(`Successfully resolved KS subfolder: ${ksFolderId} for course: ${effectiveCourseName}`);
+            }
+
             // 如果有courseId，将ksFolderId保存到课程记录中
-            if (processedCourseId) {
+            if (processedCourseId && ksFolderId) {
               await Course.update({ ksFolderId }, { where: { id: processedCourseId } });
             }
           }
@@ -142,16 +214,9 @@ const FileController = {
 
       // 7. 上传文件到KS知识库
       let ksDocumentId: string | null = null;
-      // 检查文件类型是否被KS支持
-      const supportedKSTypes = [
-        'application/pdf',
-        'image/png',
-        'image/jpeg',
-        'image/jpg',
-        'image/webp'
-      ];
-      
-      if (ksFolderId && uploadType !== 'avatar' && resourceType !== 'thumbnail' && supportedKSTypes.includes(mimetype)) {
+      const ksSupported = shouldUploadToKS(originalname, mimetype);
+
+      if (ksFolderId && uploadType !== 'avatar' && resourceType !== 'thumbnail' && ksSupported) {
         try {
           console.log(`Uploading file to KS folder: ${ksFolderId}`);
           // 读取文件内容 - 直接使用已确定的uploadDir
@@ -178,9 +243,8 @@ const FileController = {
           console.error('Error stack:', ksError.stack);
           // 继续执行，不影响本地文件上传
         }
-      } else if (ksFolderId && !supportedKSTypes.includes(mimetype)) {
-        console.log(`Skipping KS upload for unsupported file type: ${mimetype}`);
-        console.log(`Supported types: ${supportedKSTypes.join(', ')}`);
+      } else if (ksFolderId && !ksSupported) {
+        console.log(`Skipping KS upload for unsupported file type: ${mimetype} (${originalname})`);
       }
 
       // 8. 创建文件记录
@@ -272,45 +336,37 @@ const FileController = {
       }
       
       // UUID正则表达式验证，提前声明
-      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      // Accept every UUID version: KS folder IDs are UUIDv7 (third group
+      // starts with "7"), which the old v1-5 pattern rejected.
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
       // 4. 确定KS文件夹ID
+      const trainingCoursePathPartId = knowledgeStackService.getTrainingCoursePathPartId();
+      const normalizedCourseName = (courseName || '').trim();
       let ksFolderId: string | null = null;
 
-      // 检查传入的 parentFolderId 是否是有效的课程文件夹ID（通过正则判断UUID格式）
-      // 如果是，说明前端已经传入了已有的KS文件夹ID，先验证其存在性再使用
-      if (parentFolderId && uuidRegex.test(parentFolderId)) {
-        // 验证这个ID是否是课程文件夹（不是根文件夹）
-        const trainingCoursePathPartId = knowledgeStackService.getTrainingCoursePathPartId();
-        if (parentFolderId !== trainingCoursePathPartId) {
-          // 验证该ID是否真实存在于KS中
-          const exists = await knowledgeStackService.folderExists(parentFolderId);
-          if (exists) {
-            console.log(`Using existing KS folder ID from parentFolderId: ${parentFolderId}`);
-            ksFolderId = parentFolderId;
-          } else {
-            console.log(`parentFolderId ${parentFolderId} does not exist in KS, will create new subfolder`);
-          }
-        }
-      }
+      // parentFolderId 有两种含义：
+      //  - 培训课程根文件夹：说明这是首次上传，需要按课程名查找/创建课程子文件夹；
+      //  - 课程自己的KS文件夹：前端上传额外资源时会直接传入，必须直接使用，
+      //    绝不能再在它下面创建同名子文件夹（否则会产生嵌套重复目录）。
+      const isExistingCourseFolder =
+        typeof parentFolderId === 'string' &&
+        parentFolderId.trim() !== '' &&
+        parentFolderId.trim() !== trainingCoursePathPartId;
 
-      // 如果没有有效的KS文件夹ID，则创建新的子文件夹
-      if (!ksFolderId) {
+      if (isExistingCourseFolder) {
+        ksFolderId = parentFolderId.trim();
+        console.log(`Using provided course KS folder directly: ${ksFolderId}`);
+      } else {
         try {
-          console.log(`Creating KS subfolder for course: ${courseName} in parent folder: ${parentFolderId}`);
-          console.log(`Parent folder ID: ${parentFolderId}, courseName: ${courseName}`);
-          ksFolderId = await knowledgeStackService.createSubfolder(courseName, parentFolderId);
-          console.log(`Successfully created KS subfolder: ${ksFolderId} for course: ${courseName}`);
-
-          // 如果ksFolderId为null，检查是否是因为文件夹已存在
-          if (!ksFolderId) {
-            console.error(`Failed to get valid folderId from createSubfolder call`);
-            // 尝试直接上传文件到父文件夹，看看是否能成功
-            console.log(`Trying to use parentFolderId directly: ${parentFolderId}`);
-            ksFolderId = parentFolderId;
-          }
+          console.log(`Resolving KS folder for course: ${normalizedCourseName} under ${trainingCoursePathPartId}`);
+          ksFolderId = await knowledgeStackService.findOrCreateCourseFolder(
+            normalizedCourseName,
+            trainingCoursePathPartId
+          );
+          console.log(`Resolved KS subfolder: ${ksFolderId} for course: ${normalizedCourseName}`);
         } catch (ksError: any) {
-          console.error('Error creating KS subfolder:', ksError.message);
+          console.error('Error resolving KS subfolder:', ksError.message);
           console.error('Error stack:', ksError.stack);
           // 继续执行，不影响本地文件上传
         }
@@ -369,16 +425,9 @@ const FileController = {
 
         // 9. 上传文件到KS知识库
         let ksDocumentId: string | null = null;
-        // 检查文件类型是否被KS支持
-        const supportedKSTypes = [
-          'application/pdf',
-          'image/png',
-          'image/jpeg',
-          'image/jpg',
-          'image/webp'
-        ];
-        
-        if (ksFolderId && uploadType !== 'avatar' && resourceType !== 'thumbnail' && supportedKSTypes.includes(mimetype)) {
+        const ksSupported = shouldUploadToKS(originalname, mimetype);
+
+        if (ksFolderId && uploadType !== 'avatar' && resourceType !== 'thumbnail' && ksSupported) {
           try {
             console.log(`Uploading file to KS folder: ${ksFolderId}`);
             // 读取文件内容
@@ -397,9 +446,8 @@ const FileController = {
             console.error('Error uploading file to KS:', ksError);
             // 继续执行，不影响本地文件上传
           }
-        } else if (ksFolderId && !supportedKSTypes.includes(mimetype)) {
-          console.log(`Skipping KS upload for unsupported file type: ${mimetype}`);
-          console.log(`Supported types: ${supportedKSTypes.join(', ')}`);
+        } else if (ksFolderId && !ksSupported) {
+          console.log(`Skipping KS upload for unsupported file type: ${mimetype} (${originalname})`);
         }
 
         // 10. 创建文件记录
@@ -686,6 +734,131 @@ const FileController = {
         message: 'Failed to search folders',
         error: error.message
       });
+    }
+  },
+
+  // 获取文件预览信息（返回带短时效令牌的内联预览地址）
+  getPreviewInfo: async (req: AuthRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      const user = req.user;
+
+      const file = await File.findByPk(id);
+      if (!file) {
+        return res.status(404).json({ message: 'File not found' });
+      }
+
+      const denied = await checkFileAccess(file, user);
+      if (denied) {
+        return res.status(denied.status).json({ message: denied.message });
+      }
+
+      const plan = planPreview(file.originalName, file.mimetype);
+      if (!plan) {
+        return res.status(200).json({
+          canPreview: false,
+          kind: null,
+          reason: '该文件类型暂不支持在线预览，请下载后查看',
+        });
+      }
+
+      const uploadsDir = path.resolve(__dirname, '../../uploads');
+      const filePath = path.join(uploadsDir, file.path);
+      if (!fs.existsSync(filePath)) {
+        return res.status(404).json({ message: 'File not found on server' });
+      }
+
+      const token = signPreviewToken(file.id, user?.id || 'anonymous');
+      const base = `/api/files/${file.id}/preview`;
+
+      res.status(200).json({
+        canPreview: true,
+        kind: plan.kind,
+        contentType: plan.contentType,
+        previewUrl: `${base}?token=${encodeURIComponent(token)}`,
+        downloadUrl: `/api/files/${file.id}/download`,
+        isDownloadable: !!file.isDownloadable,
+      });
+    } catch (error: any) {
+      console.error('Error getting file preview info:', error);
+      res.status(500).json({ message: 'Error getting file preview info', error: error.message });
+    }
+  },
+
+  // 内联预览文件（供 iframe 使用，通过 ?token= 鉴权）
+  // Office 文档会先转换为 PDF 再返回
+  previewFile: async (req: AuthRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      const token = typeof req.query.token === 'string' ? req.query.token : undefined;
+
+      const payload = verifyPreviewToken(token, id);
+      if (!payload) {
+        return res.status(403).json({ message: 'Invalid or expired preview token' });
+      }
+
+      const file = await File.findByPk(id);
+      if (!file) {
+        return res.status(404).json({ message: 'File not found' });
+      }
+
+      // 用令牌绑定的用户重新做一次可见性校验，避免令牌被转发后越权
+      let tokenUser: any = null;
+      if (payload.userId && payload.userId !== 'anonymous') {
+        tokenUser = await User.findByPk(payload.userId);
+      }
+
+      const denied = await checkFileAccess(file, tokenUser);
+      if (denied) {
+        return res.status(denied.status).json({ message: denied.message });
+      }
+
+      const plan = planPreview(file.originalName, file.mimetype);
+      if (!plan) {
+        return res.status(415).json({ message: 'Unsupported file type for preview' });
+      }
+
+      const uploadsDir = path.resolve(__dirname, '../../uploads');
+      const filePath = path.join(uploadsDir, file.path);
+      if (!fs.existsSync(filePath)) {
+        return res.status(404).json({ message: 'File not found on server' });
+      }
+
+      let servePath = filePath;
+      let contentType = plan.contentType;
+
+      if (plan.kind === 'convert') {
+        const { pdfPath } = await convertToPdf(file.id, filePath, file.originalName);
+        servePath = pdfPath;
+        contentType = 'application/pdf';
+      }
+
+      const stat = await fs.promises.stat(servePath);
+
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Length', stat.size);
+      // inline 才能被 iframe 渲染；下载走 /download 接口
+      const inlineName =
+        plan.kind === 'convert'
+          ? `${path.parse(file.originalName).name}.pdf`
+          : path.basename(servePath);
+      res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(inlineName)}"`);
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+
+      const stream = fs.createReadStream(servePath);
+      stream.on('error', error => {
+        console.error('Error streaming preview file:', error);
+        if (!res.headersSent) {
+          res.status(500).json({ message: 'Error streaming file' });
+        }
+      });
+      stream.pipe(res);
+    } catch (error: any) {
+      console.error('Error previewing file:', error);
+      if (!res.headersSent) {
+        res.status(500).json({ message: 'Error previewing file', error: error.message });
+      }
     }
   },
 

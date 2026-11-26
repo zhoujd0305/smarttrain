@@ -26,7 +26,11 @@ dist-ssr
 # Media files
 *.mp4
 *.pdf
+backend/uploads/
 
 # Large model files
 public/mediapipe/wasm/*.wasm
 public/models/*.tflite
+
+# Office 文档预览转换缓存
+backend/.preview-cache/
